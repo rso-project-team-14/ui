@@ -1,0 +1,6 @@
+{
+  "environment": "kind",
+  "apiBaseUrl": "",
+  "pingIntervalMs": 10000,
+  "pingTimeoutMs": 5000
+}
