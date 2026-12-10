@@ -1,0 +1,7 @@
+{
+  "environment": "staging",
+  "apiBaseUrl": "",
+  "apiPort": 0,
+  "pingIntervalMs": 10000,
+  "pingTimeoutMs": 5000
+}
