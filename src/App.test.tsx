@@ -91,7 +91,7 @@ describe("App", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const fetchMock = vi.fn(() => json({ service: "x", version: "1", time: "t" }));
     vi.stubGlobal("fetch", fetchMock);
-    render(<App config={{ environment: "kind", apiBaseUrl: "https://gw.example", pingIntervalMs: 2000, pingTimeoutMs: 1000 }} />);
+    render(<App config={{ environment: "kind", apiBaseUrl: "https://gw.example", apiPort: 0, pingIntervalMs: 2000, pingTimeoutMs: 1000 }} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
     expect(fetchMock.mock.calls[0]).toEqual([expect.stringMatching(/^https:\/\/gw\.example\/api\/.+\/v1\/ping$/), expect.anything()]);
     expect(screen.getByText("kind")).toBeInTheDocument();

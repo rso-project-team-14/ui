@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ping, type PingResponse } from "./api/ping";
-import type { AppConfig } from "./config";
+import { apiBase, type AppConfig } from "./config";
 import { SERVICES } from "./services";
 
 export type PingResult =
@@ -12,7 +12,9 @@ type Results = Record<string, PingResult>;
 
 const initial = (): Results => Object.fromEntries(SERVICES.map((s) => [s.name, { status: "loading" } as PingResult]));
 
-export function usePings({ apiBaseUrl, pingIntervalMs, pingTimeoutMs }: AppConfig) {
+export function usePings(config: AppConfig) {
+  const { pingIntervalMs, pingTimeoutMs } = config;
+  const apiBaseUrl = apiBase(config);
   const [results, setResults] = useState<Results>(initial);
   const [round, setRound] = useState(0);
 

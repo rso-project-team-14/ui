@@ -35,6 +35,7 @@ A `subPath` mount does not pick up changes, so a changed ConfigMap needs a rollo
 |---|---|---|
 | `environment` | Label next to the name. Empty hides it | empty |
 | `apiBaseUrl` | Prefix of API calls. Empty means the same origin, i.e. the gateway | empty |
+| `apiPort` | Port of the API on the page's own host, used only when `apiBaseUrl` is empty. `0` means the page's own port | `0` |
 | `pingIntervalMs` | How often the services are pinged | `10000` |
 | `pingTimeoutMs` | How long to wait for an answer, shorter than the interval | `5000` |
 

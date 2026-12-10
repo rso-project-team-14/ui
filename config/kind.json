@@ -1,6 +1,7 @@
 {
   "environment": "kind",
   "apiBaseUrl": "",
+  "apiPort": 8888,
   "pingIntervalMs": 10000,
   "pingTimeoutMs": 5000
 }
