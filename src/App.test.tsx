@@ -5,6 +5,8 @@ import App from "./App";
 import { DEFAULT_CONFIG } from "./config";
 
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+/** A healthy service: answers with the name it was asked for (the segment after /api/). */
+const answer = (url: string) => json({ service: url.split("/api/")[1].split("/")[0], version: "1", time: "t" });
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -30,7 +32,7 @@ describe("App", () => {
   });
 
   it("calls the gateway path of every service", async () => {
-    const fetchMock = vi.fn(() => json({ service: "x", version: "1", time: "t" }));
+    const fetchMock = vi.fn(answer);
     vi.stubGlobal("fetch", fetchMock);
     render(<App config={DEFAULT_CONFIG} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
@@ -49,8 +51,15 @@ describe("App", () => {
     await waitFor(() => expect(screen.getByText("0 of 4 services answering")).toBeInTheDocument());
   });
 
+  it("shows a service that answers with another name as an error", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) => (url.includes("/challenge/") ? json({ service: "participation", version: "1", time: "t" }) : answer(url))));
+    render(<App config={DEFAULT_CONFIG} />);
+    await waitFor(() => expect(screen.getByText("3 of 4 services answering")).toBeInTheDocument());
+    expect(screen.getByTestId("card-challenge")).toHaveTextContent('Wrong service answered: expected "challenge", got "participation"');
+  });
+
   it("re-checks on button click", async () => {
-    const fetchMock = vi.fn(() => json({ service: "x", version: "1", time: "t" }));
+    const fetchMock = vi.fn(answer);
     vi.stubGlobal("fetch", fetchMock);
     render(<App config={DEFAULT_CONFIG} />);
     await waitFor(() => expect(screen.getByText("4 of 4 services answering")).toBeInTheDocument());
@@ -60,7 +69,7 @@ describe("App", () => {
 
   it("pings again every 10 seconds", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const fetchMock = vi.fn(() => json({ service: "x", version: "1", time: "t" }));
+    const fetchMock = vi.fn(answer);
     vi.stubGlobal("fetch", fetchMock);
     render(<App config={DEFAULT_CONFIG} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
@@ -76,7 +85,7 @@ describe("App", () => {
         if (url.includes("/participation/")) {
           return new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
         }
-        return json({ service: "x", version: "1", time: "t" });
+        return answer(url);
       }),
     );
     render(<App config={DEFAULT_CONFIG} />);
@@ -89,7 +98,7 @@ describe("App", () => {
 
   it("uses the base URL, interval and environment label from the config", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const fetchMock = vi.fn(() => json({ service: "x", version: "1", time: "t" }));
+    const fetchMock = vi.fn(answer);
     vi.stubGlobal("fetch", fetchMock);
     render(<App config={{ environment: "kind", apiBaseUrl: "https://gw.example", apiPort: 0, pingIntervalMs: 2000, pingTimeoutMs: 1000 }} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));

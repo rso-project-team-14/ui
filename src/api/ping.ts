@@ -28,6 +28,8 @@ export async function ping(
     if (typeof body.service !== "string" || typeof body.version !== "string" || typeof body.time !== "string") {
       throw new Error("Unexpected response shape");
     }
+    // A different name means the route leads to the wrong service (e.g. a misconfigured gateway).
+    if (body.service !== service) throw new Error(`Wrong service answered: expected "${service}", got "${body.service}"`);
     return body as PingResponse;
   } catch (err) {
     if (timedOut) throw new Error(`No answer within ${timeoutMs / 1000} s, will try again`);
