@@ -409,6 +409,7 @@ legend { font-weight: 600; font-size: var(--font-size-sm); padding: 0 var(--spac
   .story-ref__popup { left: var(--space-3); right: var(--space-3); width: auto; }
   .form-grid { grid-template-columns: 1fr; }
   .question-editor__row { grid-template-columns: 1fr; }
+  .tabs { flex-wrap: wrap; }
   .app-header__inner { flex-wrap: wrap; padding-top: var(--space-2); gap: var(--space-2); }
   .app-header__company { display: none; }
   .app-nav { order: 3; flex-basis: 100%; padding-bottom: var(--space-2); flex-wrap: wrap; }
@@ -1430,6 +1431,19 @@ function QuestionEditorRow({ question }) {
   </div>`;
 }
 
+/* Every employee with a group select, for forming groups by hand (US-07). */
+function ManualGroupsTable({ employees, groupSize }) {
+  const groupCount = Math.ceil(employees.length / groupSize);
+  return Table({
+    columns: [
+      { label: 'Employee', render: m => esc(m.name) },
+      { label: 'Group', render: (m, i) => `<select name="group-${m.id}" aria-label="Group of ${esc(m.name)}" style="max-width:140px">${Array.from({ length: groupCount }, (_, g) => `<option${g === Math.floor(i / groupSize) ? ' selected' : ''}>Group ${g + 1}</option>`).join('')}</select>` },
+    ],
+    rows: employees,
+    rowAttrs: m => `data-search="${esc(m.name.toLowerCase())}"`,
+  }) + `<p class="small muted">${plural(employees.length, 'employee', 'employees')} in ${plural(groupCount, 'group', 'groups')} of ${groupSize}.</p>`;
+}
+
 /* A preview of groups formed at random (US-07). */
 function GroupsPreview({ names, groupSize, shown = 3 }) {
   const groups = [];
@@ -1475,7 +1489,9 @@ const MODALS = {
       const dept = total.department;
       if (dept && !dept.statsHidden) texts.department = `Our ${viewer.departmentName} team at ${data.company.name} completed charity challenges ${plural(dept.total.completions, 'time', 'times')} on Mi and donated ${formatMoney(dept.total.donated)} to good causes.`;
     }
-    texts.company = `${data.company.name} employees completed charity challenges ${plural(company.completions, 'time', 'times')} on Mi and donated ${formatMoney(company.donated)} to Green Future, Warm Meals and more.`;
+    const paidTo = [...new Set(data.donations.items.filter(d => d.status === 'paidOut').map(d => findOrganization(data, d.organizationId).name))];
+    const toWhom = paidTo.length ? ' to ' + (paidTo.length > 1 ? paidTo.slice(0, -1).join(', ') + ' and ' + paidTo[paidTo.length - 1] : paidTo[0]) : '';
+    texts.company = `${data.company.name} employees completed charity challenges ${plural(company.completions, 'time', 'times')} on Mi and donated ${formatMoney(company.donated)}${toWhom}.`;
     const labels = { challenge: 'This challenge', me: 'My achievements', department: 'My department', company: isAdmin ? 'Our company' : 'My company' };
     const keys = Object.keys(texts);
     const selected = keys.includes(args.subject) ? args.subject : keys[0];
@@ -1958,8 +1974,6 @@ function ChallengeFormScreen({ data, params }) {
   const euros = m => m ? (m.amount / 100) : '';
   const radio = (name, value, label, checked, extra = '') => `<label><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}${extra}>${label}</label>`;
   const employees = data.members.items;
-  const manualRows = employees.slice(0, 12);
-  const groupCount = Math.ceil(employees.length / (c.groupSize || 5));
   return PageHeader({
       title: editing ? `Edit “${editing.title}”` : 'New challenge',
       subtitle: editing ? 'Changes are visible to employees at once and sync to the company calendar.' : 'The challenge appears for your employees and in the company calendar as soon as you create it.',
@@ -2012,15 +2026,9 @@ function ChallengeFormScreen({ data, params }) {
             <div data-groups-preview>${GroupsPreview({ names: shuffleInPlace(employees.map(m => m.name), mulberry32(7)), groupSize: c.groupSize || 5 })}</div>
             ${Button({ label: 'Shuffle again', action: 'shuffle-groups', small: true })}
           </div>
-          <div data-show-when="groupForming=manual">
-            ${Table({
-              columns: [
-                { label: 'Employee', render: m => esc(m.name) },
-                { label: 'Group', render: (m, i) => `<select name="group-${m.id}" aria-label="Group of ${esc(m.name)}" style="max-width:140px">${Array.from({ length: groupCount }, (_, g) => `<option${g === Math.floor(i / (c.groupSize || 5)) ? ' selected' : ''}>Group ${g + 1}</option>`).join('')}</select>` },
-              ],
-              rows: manualRows,
-            })}
-            ${employees.length > manualRows.length ? `<p class="small muted">Showing ${manualRows.length} of ${formatNumber(employees.length)} employees. The others are placed in the remaining groups.</p>` : ''}
+          <div data-show-when="groupForming=manual" class="stack">
+            <input type="search" placeholder="Search by name" aria-label="Search employees" data-input="filter-rows" style="max-width:360px">
+            <div data-groups-manual>${ManualGroupsTable({ employees, groupSize: c.groupSize || 5 })}</div>
           </div>
         </div>
       </div>` })}
@@ -2499,8 +2507,12 @@ const CHANGES = {
   },
   'group-size': el => {
     const form = el.closest('form');
-    const names = shuffleInPlace(DATA[STATE.company].members.items.map(m => m.name), Math.random);
-    form.querySelector('[data-groups-preview]').innerHTML = GroupsPreview({ names, groupSize: Math.max(5, Number(el.value) || 5) });
+    const employees = DATA[STATE.company].members.items;
+    const groupSize = Math.max(5, Number(el.value) || 5);
+    const names = shuffleInPlace(employees.map(m => m.name), Math.random);
+    form.querySelector('[data-groups-preview]').innerHTML = GroupsPreview({ names, groupSize });
+    form.querySelector('[data-groups-manual]').innerHTML = ManualGroupsTable({ employees, groupSize });
+    updateConditionalFields(form);
   },
   'preview-role': el => switchScenario(el.value, STATE.company),
   'preview-company': el => switchScenario(STATE.role, el.value),
