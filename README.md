@@ -31,7 +31,7 @@ kubectl --context kind-mi get deployment ui
 curl http://localhost:8080/
 ```
 
-The deployment runs three replicas and uses startup, readiness and liveness probes (nginx serving `/`). Traffic is routed through the shared Envoy Gateway to the internal ClusterIP Service.
+The deployment runs three replicas and uses startup, readiness and liveness probes (nginx `/health`). Traffic is routed through the shared Envoy Gateway to the internal ClusterIP Service.
 
 ### Deployment files
 
