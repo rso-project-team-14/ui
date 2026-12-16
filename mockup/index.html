@@ -972,6 +972,17 @@ function buildScenario(scenarioId) {
     const dept = mb.departmentId ? departmentById[mb.departmentId] : null;
     impact[role] = {
       me: impactOf(new Set([mb.id])),
+      /* The challenges I completed, per period (US-05). */
+      myChallenges: Object.fromEntries(Object.entries(PERIOD_DAYS).map(([period, days]) => {
+        const mine = records.filter(r => r.memberId === mb.id && TODAY_DAY - r.day < days);
+        return [period, list(challenges.filter(c => mine.some(r => r.challengeId === c.id)).map(c => {
+          const rs = mine.filter(r => r.challengeId === c.id);
+          return {
+            challengeId: c.id, completions: rs.length, points: Math.round(sum(rs.map(r => r.points))),
+            contributed: money(sum(rs.map(r => r.value))), donated: money(sum(rs.filter(r => r.paid).map(r => r.value))),
+          };
+        }))];
+      })),
       department: dept ? (dept.statsHidden ? { statsHidden: true } : impactOf(new Set(members.filter(x => x.departmentId === dept.id).map(x => x.id)))) : null,
       company: companyImpact,
     };
@@ -1817,7 +1828,7 @@ function ImpactScreen({ data, role, viewer, params }) {
     </div>`;
   }
 
-  const mine = data.participations[role].items.filter(x => x.completions > 0);
+  const mine = data.impact[role].myChallenges[period].items;
   const myChallenges = scope === 'me' ? `<section class="section"><h2>Challenges I completed</h2>${mine.length ? Table({
     columns: [
       { label: 'Challenge', render: x => `<a href="${href('/challenges/' + x.challengeId)}">${esc(findChallenge(data, x.challengeId).title)}</a>` },
@@ -1832,7 +1843,7 @@ function ImpactScreen({ data, role, viewer, params }) {
       } },
     ],
     rows: mine,
-  }) : '<p class="muted">You have not completed any challenge yet.</p>'}<p class="small muted" style="margin-top:var(--space-2)">All time.</p></section>` : '';
+  }) : `<p class="muted">You did not complete any challenge ${period === 'total' ? 'yet' : periodLabel}.</p>`}<p class="small muted" style="margin-top:var(--space-2)">${period === 'total' ? 'In total' : PERIODS.find(p => p.value === period).label}.</p></section>` : '';
 
   const visibilityCard = scope === 'me' ? Card({
     tight: true,
