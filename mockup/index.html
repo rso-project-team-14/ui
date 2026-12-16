@@ -1432,25 +1432,35 @@ function QuestionEditorRow({ question, locked }) {
   </div>`;
 }
 
+/* Splits a list into groups of at least groupSize: the leftovers are spread
+   over the groups, so that no group is smaller than the chosen size. */
+function splitIntoGroups(list, groupSize) {
+  const count = Math.max(1, Math.floor(list.length / groupSize));
+  const groups = Array.from({ length: count }, () => []);
+  list.forEach((item, i) => groups[Math.floor(i * count / list.length)].push(item));
+  return groups;
+}
+
 /* Every employee with a group select, for forming groups by hand (US-07). */
 function ManualGroupsTable({ employees, groupSize }) {
-  const groupCount = Math.ceil(employees.length / groupSize);
+  const groups = splitIntoGroups(employees, groupSize);
+  const groupCount = groups.length;
+  const groupOf = new Map(groups.flatMap((g, gi) => g.map(m => [m.id, gi])));
   return Table({
     columns: [
       { label: 'Employee', render: m => esc(m.name) },
-      { label: 'Group', render: (m, i) => `<select name="group-${m.id}" aria-label="Group of ${esc(m.name)}" style="max-width:140px">${Array.from({ length: groupCount }, (_, g) => `<option${g === Math.floor(i / groupSize) ? ' selected' : ''}>Group ${g + 1}</option>`).join('')}</select>` },
+      { label: 'Group', render: (m, i) => `<select name="group-${m.id}" aria-label="Group of ${esc(m.name)}" style="max-width:140px">${Array.from({ length: groupCount }, (_, g) => `<option${g === groupOf.get(m.id) ? ' selected' : ''}>Group ${g + 1}</option>`).join('')}</select>` },
     ],
     rows: employees,
     rowAttrs: m => `data-search="${esc(m.name.toLowerCase())}"`,
-  }) + `<p class="small muted">${plural(employees.length, 'employee', 'employees')} in ${plural(groupCount, 'group', 'groups')} of ${groupSize}.</p>`;
+  }) + `<p class="small muted">${plural(employees.length, 'employee', 'employees')} in ${plural(groupCount, 'group', 'groups')} of ${groupSize}${groups.some(g => g.length > groupSize) ? ' or more' : ''}.</p>`;
 }
 
 /* A preview of groups formed at random (US-07). */
 function GroupsPreview({ names, groupSize, shown = 3 }) {
-  const groups = [];
-  for (let i = 0; i < names.length; i += groupSize) groups.push(names.slice(i, i + groupSize));
-  const lastSmall = groups.length > 1 && groups[groups.length - 1].length < groupSize;
-  return `<p class="small"><strong>${plural(names.length, 'employee', 'employees')} → ${plural(groups.length, 'group', 'groups')}</strong>${lastSmall ? ` (the last group has ${groups[groups.length - 1].length})` : ''}</p>
+  const groups = splitIntoGroups(names, groupSize);
+  const larger = groups.filter(g => g.length > groupSize).length;
+  return `<p class="small"><strong>${plural(names.length, 'employee', 'employees')} → ${plural(groups.length, 'group', 'groups')}</strong>${larger ? ` (${plural(larger, 'group gets', 'groups get')} extra members, so that no group has fewer than ${groupSize})` : ''}</p>
     <div class="grid-cards">${groups.slice(0, shown).map((g, i) => `<div class="card card--tight"><h3>Group ${i + 1}</h3><ul class="member-list">${g.map(n => `<li>${Avatar({ name: n, small: true })}${esc(n)}</li>`).join('')}</ul></div>`).join('')}</div>
     ${groups.length > shown ? `<p class="small muted">… and ${plural(groups.length - shown, 'more group', 'more groups')}.</p>` : ''}`;
 }
@@ -2002,7 +2012,7 @@ function ChallengeFormScreen({ data, params }) {
         ${Field({ label: 'How often one employee may complete it', id: 'f-frequency', control: `<select id="f-frequency" name="frequency">${Object.entries(FREQUENCY_LABELS).map(([v, l]) => `<option value="${v}"${v === c.frequency ? ' selected' : ''}>${l}</option>`).join('')}</select>`, hint: 'For example, “Once a day” for cycling to work every morning.' })}
       </div>` })}
       ${Card({ title: 'Donation and points', body: `<div class="form">
-        ${Field({ label: 'Organization that receives the donation', id: 'f-org', control: `<select id="f-org" name="organizationId">${data.organizations.items.map(o => `<option value="${o.id}"${o.id === c.organizationId ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select>` })}
+        ${Field({ label: 'Organization that receives the donation', id: 'f-org', control: `<select id="f-org" name="organizationId"${lockAttr}>${data.organizations.items.map(o => `<option value="${o.id}"${o.id === c.organizationId ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select>` })}
         <fieldset><legend>Kind of donation</legend><div class="choice-list">
           <label class="choice"><input type="radio" name="donationKind" value="goal"${c.donationKind === 'goal' ? ' checked' : ''}${lockAttr}><span><span class="choice__title">A fixed amount when a goal is reached</span><br><span class="choice__text">If the goal number of completions is reached by the end, the company donates the amount. Otherwise nothing.</span></span></label>
           <label class="choice"><input type="radio" name="donationKind" value="perCompletion"${c.donationKind === 'perCompletion' ? ' checked' : ''}${lockAttr}><span><span class="choice__title">An amount per completion, up to a budget</span><br><span class="choice__text">Every completion adds the amount until the budget is used up.</span></span></label>
@@ -2013,7 +2023,7 @@ function ChallengeFormScreen({ data, params }) {
         </div>
         <div class="form-grid" data-show-when="donationKind=perCompletion">
           ${Field({ label: 'Amount per completion (€)', id: 'f-amount', control: `<input id="f-amount" type="number" min="0.5" step="0.5" name="amountPerCompletion" value="${euros(c.amountPerCompletion)}" placeholder="1" required${lockAttr}>` })}
-          ${Field({ label: 'Budget (€)', id: 'f-budget', control: `<input id="f-budget" type="number" min="1" name="budget" value="${euros(c.budget)}" placeholder="2000" required>` })}
+          ${Field({ label: 'Budget (€)', id: 'f-budget', control: `<input id="f-budget" type="number" min="1" name="budget" value="${euros(c.budget)}" placeholder="2000" required${lockAttr}>` })}
         </div>
         ${Field({ label: 'Points per completion', id: 'f-points', control: `<input id="f-points" type="number" min="1" name="points" value="${c.points}" required style="max-width:160px">` })}
       </div>` })}
@@ -2082,15 +2092,13 @@ function AdminChallengeScreen({ data, params }) {
         ${StatTile({ label: 'Donated', value: formatMoney(r.donated), hint: r.donated.amount ? 'Paid out' : c.status !== 'active' ? null : c.donationKind === 'goal' && !c.progress.goalReached ? `${formatMoney(c.goalAmount)} if the goal is reached` : `${formatMoney(c.progress.pledged)} when it ends` })}
       </div>
       ${AdminResultTables({ data, results: r, showAll: params.named === 'all', showAllHref: all => href('/admin/challenges/' + c.id, all ? { named: 'all' } : {}) })}
-      ${groups ? `<h3 style="margin-top:var(--space-5)">Groups</h3>${Table({
-        columns: [
-          { label: 'Group', render: g => esc(g.name) },
-          { label: 'Completed weeks', num: true, render: g => formatNumber(g.completions) },
-          { label: 'Members done this week', num: true, render: g => `${g.currentRound.completedMemberIds.length} of ${g.memberIds.length}` },
-          { label: 'Points', num: true, render: g => formatNumber(g.points) },
-        ],
-        rows: groups.items.slice(0, 10),
-      })}${groups.items.length > 10 ? `<p class="small muted">Showing 10 of ${groups.items.length} groups.</p>` : ''}` : ''}
+      ${groups ? `<h3 style="margin-top:var(--space-5)">Groups</h3>
+        <div class="stats">
+          ${StatTile({ label: 'Groups', value: formatNumber(groups.items.length), hint: `${c.groupSize} members each` })}
+          ${StatTile({ label: 'Group completions', value: formatNumber(c.progress.completions) })}
+          ${StatTile({ label: 'Groups that completed it at least once', value: formatNumber(groups.items.filter(g => g.completions > 0).length) })}
+        </div>
+        <p class="small muted" style="margin-top:var(--space-2)">Results of single groups are not shown: a group completes only when all its members do, so a group's result would show each member's result.</p>` : ''}
     </section>
     <section class="section"><h2>Feedback</h2>${FeedbackList({ items: feedback })}</section>`;
 }
