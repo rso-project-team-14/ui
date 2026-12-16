@@ -411,7 +411,7 @@ legend { font-weight: 600; font-size: var(--font-size-sm); padding: 0 var(--spac
   .question-editor__row { grid-template-columns: 1fr; }
   .app-header__inner { flex-wrap: wrap; padding-top: var(--space-2); gap: var(--space-2); }
   .app-header__company { display: none; }
-  .app-nav { order: 3; flex-basis: 100%; padding-bottom: var(--space-2); }
+  .app-nav { order: 3; flex-basis: 100%; padding-bottom: var(--space-2); flex-wrap: wrap; }
   .user-menu { margin-left: auto; }
   .user-menu__name { display: none; }
   .page { padding: var(--space-4) var(--space-3) var(--space-7); }
@@ -1338,7 +1338,8 @@ function ChallengeCard({ challenge, organization, participation }) {
 function PeopleLeaderboard({ items, viewer, showDepartment, limit = 10 }) {
   const myIndex = items.findIndex(r => r.memberId === viewer.id);
   let rows = items.slice(0, limit);
-  if (myIndex >= limit) rows = [...rows, { gap: true }, items[myIndex]];
+  if (myIndex === limit) rows = [...rows, items[myIndex]];
+  else if (myIndex > limit) rows = [...rows, { gap: true }, items[myIndex]];
   const columns = [
     { label: '#', render: r => r.gap ? '' : RankCell(r.rank) },
     { label: 'Name', render: r => r.gap ? `… ${formatNumber(myIndex - limit)} more …` : (r.memberId === viewer.id ? `<span class="person">${Avatar({ name: viewer.name, small: true })}You</span>` : PersonName(r.name)) },
@@ -1461,7 +1462,12 @@ const MODALS = {
     if (args.challenge) {
       const c = findChallenge(data, args.challenge);
       const org = findOrganization(data, c.organizationId);
-      texts.challenge = `I just took part in “${c.title}” with ${data.company.name} on Mi, for ${org.name}.`;
+      /* Only someone who took part says so; anyone else invites others. */
+      const p = findParticipation(data, role, c.id);
+      const tookPart = args.done || (p && p.completions > 0);
+      texts.challenge = tookPart
+        ? `I just took part in “${c.title}” with ${data.company.name} on Mi, for ${org.name}.`
+        : `Join the “${c.title}” challenge with ${data.company.name} on Mi, for ${org.name}.`;
     }
     if (!isAdmin) {
       const me = total.me.total;
@@ -1743,7 +1749,7 @@ function ChallengeDoneScreen({ data, role, viewer, params }) {
     <p><strong>${formatMoney(amount)} was donated to ${esc(org.name)}.</strong><br>You earned ${formatNumber(points)} points with “${esc(c.title)}”.</p>
     ${group ? `<p class="muted">${group.currentRound.completedMemberIds.length + 1} of ${c.groupSize} members of ${esc(group.name)} have done their part this week.</p>` : ''}
     <div class="card__footer" style="justify-content:center">
-      ${Button({ label: 'Share', icon: 'share', variant: 'primary', action: 'open-modal', attrs: `data-modal="share" data-subject="challenge" data-challenge="${c.id}"` })}
+      ${Button({ label: 'Share', icon: 'share', variant: 'primary', action: 'open-modal', attrs: `data-modal="share" data-subject="challenge" data-challenge="${c.id}" data-done="1"` })}
       ${Button({ label: 'Give feedback', href: href('/feedback', { challenge: c.id }) })}
       ${Button({ label: 'Back to challenges', href: href('/challenges'), variant: 'ghost' })}
     </div>
