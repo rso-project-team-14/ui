@@ -38,8 +38,9 @@ Branch `main`. Each file has a content hash on line 3.
 
 | File | Link | Last read hash |
 |---|---|---|
-| `plan.md` | `https://github.com/rso-project-team-14/general/blob/main/plan.md` | `5c4eae01628faea8706181ae6ef1616e93bb1e7c6474c4b481d1fd5ccd31a86d` |
+| `plan.md` | `https://github.com/rso-project-team-14/general/blob/main/plan.md` | `55932642834a8f1c2df5bf57125216944ccf41e9401c160df871ec25f78a1808` |
 | `docs/stages/stage-1-demo.md` | `https://github.com/rso-project-team-14/general/blob/main/docs/stages/stage-1-demo.md` | `951b14962aea3717bd374d5c8f8c182629d93d8018c1207bf387bb22552d4a08` |
+| `docs/stages/stage-1-5-mockup.md` | `https://github.com/rso-project-team-14/general/blob/main/docs/stages/stage-1-5-mockup.md` | `f3d4eb2b607b9f72f757e05bab7d6ca80e6c8d206bada03e778f62e9e643d61b` |
 
 Before implementing a feature, read only line 3 of each file (`curl -s https://raw.githubusercontent.com/rso-project-team-14/general/main/<file> | sed -n 3p`). If it differs from "Last read hash", read the whole file, apply what concerns this repository, and update the hash. Add a row for an `api/` contract once the frontend uses it. Do not use `changelog/` to detect changes.
 
@@ -53,6 +54,7 @@ Before implementing a feature, read only line 3 of each file (`curl -s https://r
 
 - `npm test`: all tests, no services needed.
 - `npm run build`: type-check and build into `dist/`.
+- The Stage 1.5 mockup is `mockup/index.html`: open it in a browser from the disk. It is not part of the build or the tests, and its code is not copied into `src/`.
 
 ## Rules for Claude
 
