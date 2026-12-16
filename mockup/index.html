@@ -1415,19 +1415,20 @@ function SurveyQuestion({ question, index }) {
 }
 
 /* One question in the survey editor of the challenge form (US-07). */
-function QuestionEditorRow({ question }) {
+function QuestionEditorRow({ question, locked }) {
   const q = question || { text: '', type: 'singleChoice', options: ['', ''] };
+  const lock = locked ? ' disabled data-locked' : '';
   return `<div class="question-editor" data-question>
     <div class="question-editor__row">
-      <input type="text" name="questionText" placeholder="Question" value="${esc(q.text)}" required aria-label="Question">
-      <select name="questionType" data-change="question-type" aria-label="Type of answer">
+      <input type="text" name="questionText" placeholder="Question" value="${esc(q.text)}" required aria-label="Question"${lock}>
+      <select name="questionType" data-change="question-type" aria-label="Type of answer"${lock}>
         <option value="singleChoice"${q.type === 'singleChoice' ? ' selected' : ''}>Single choice</option>
         <option value="rating"${q.type === 'rating' ? ' selected' : ''}>Rating 1–5</option>
         <option value="text"${q.type === 'text' ? ' selected' : ''}>Text answer</option>
       </select>
-      ${Button({ label: 'Remove', action: 'remove-question', variant: 'ghost', small: true })}
+      ${locked ? '' : Button({ label: 'Remove', action: 'remove-question', variant: 'ghost', small: true })}
     </div>
-    <input type="text" name="questionOptions" placeholder="Answers, separated by commas" value="${esc((q.options || []).filter(Boolean).join(', '))}" ${q.type === 'singleChoice' ? '' : 'hidden'} aria-label="Answers">
+    <input type="text" name="questionOptions" placeholder="Answers, separated by commas" value="${esc((q.options || []).filter(Boolean).join(', '))}" ${q.type === 'singleChoice' ? '' : 'hidden'} aria-label="Answers"${lock}>
   </div>`;
 }
 
@@ -1479,9 +1480,11 @@ const MODALS = {
       /* Only someone who took part says so; anyone else invites others. */
       const p = findParticipation(data, role, c.id);
       const tookPart = args.done || (p && p.completions > 0);
+      const running = c.status === 'active' || c.status === 'scheduled';
       texts.challenge = tookPart
-        ? `I just took part in “${c.title}” with ${data.company.name} on Mi, for ${org.name}.`
-        : `Join the “${c.title}” challenge with ${data.company.name} on Mi, for ${org.name}.`;
+        ? (args.done || running ? `I just took part in “${c.title}” with ${data.company.name} on Mi, for ${org.name}.` : `I took part in “${c.title}” with ${data.company.name} on Mi, for ${org.name}.`)
+        : running ? `Join the “${c.title}” challenge with ${data.company.name} on Mi, for ${org.name}.`
+        : `${sentence(`${data.company.name} employees took part in “${c.title}” on Mi, for ${org.name}`)}`;
     }
     if (!isAdmin) {
       const me = total.me.total;
@@ -1936,7 +1939,7 @@ function AdminChallengesScreen({ data, params }) {
   };
   const progressCell = c => {
     if (c.status === 'scheduled' || c.status === 'cancelled') return '<span class="muted">–</span>';
-    const label = c.donationKind === 'goal' ? `${formatNumber(c.progress.completions)} / ${formatNumber(c.goal)}` : plural(c.progress.completions, 'completion', 'completions');
+    const label = c.donationKind === 'goal' ? `${formatNumber(c.progress.completions)} / ${formatNumber(c.goal)}` : plural(c.progress.completions, c.isGroupChallenge ? 'group completion' : 'completion', c.isGroupChallenge ? 'group completions' : 'completions');
     return `<div style="min-width:140px">${ProgressBar({ percent: c.progress.percent, done: c.status === 'ended' })}<span class="small muted">${label} · ${c.progress.percent}%</span></div>`;
   };
   return PageHeader({
@@ -1970,6 +1973,8 @@ function ChallengeFormScreen({ data, params }) {
     isGroupChallenge: false, groupSize: 5, groupForming: 'random', progress: { completions: 0 },
   };
   const locked = editing && editing.progress.completions > 0;
+  /* Groups of a running group challenge are fixed: show them, read-only. */
+  const existingGroups = editing && editing.isGroupChallenge ? data.groups[editing.id] || null : null;
   const lockAttr = locked ? ' disabled data-locked' : '';
   const euros = m => m ? (m.amount / 100) : '';
   const radio = (name, value, label, checked, extra = '') => `<label><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}${extra}>${label}</label>`;
@@ -1980,7 +1985,7 @@ function ChallengeFormScreen({ data, params }) {
       back: editing ? { label: editing.title, href: href('/admin/challenges/' + editing.id) } : { label: 'All challenges', href: href('/admin/challenges') },
     })
     + `<form class="form" data-submit="${editing ? 'challenge-edit' : 'challenge-create'}"${editing ? ` data-id="${editing.id}"` : ''}>
-      ${locked ? Notice({ tone: 'warning', icon: 'lock', text: `<p>Employees completed this challenge ${plural(editing.progress.completions, 'time', 'times')} already, so how it is completed and the donation can no longer be changed.</p>` }) : ''}
+      ${locked ? Notice({ tone: 'warning', icon: 'lock', text: `<p>${editing.isGroupChallenge ? 'Groups' : 'Employees'} completed this challenge ${plural(editing.progress.completions, 'time', 'times')} already, so how it is completed, the survey questions, the donation${editing.isGroupChallenge ? ', and the groups' : ''} can no longer be changed.</p>` }) : ''}
       ${Card({ title: 'Basics', body: `<div class="form">
         ${Field({ label: 'Title', id: 'f-title', control: `<input id="f-title" type="text" name="title" value="${esc(c.title)}" placeholder="Cycle to work" required>` })}
         ${Field({ label: 'Description', id: 'f-description', control: `<textarea id="f-description" name="description" placeholder="What is the challenge about?" required>${esc(c.description)}</textarea>` })}
@@ -1990,8 +1995,8 @@ function ChallengeFormScreen({ data, params }) {
       ${Card({ title: 'How it is completed', body: `<div class="form">
         <div class="inline-choices">${radio('completionMethod', 'survey', 'A survey', c.completionMethod === 'survey', lockAttr)}${radio('completionMethod', 'photo', 'A photo as proof', c.completionMethod === 'photo', lockAttr)}</div>
         <div data-show-when="completionMethod=survey" class="stack">
-          <div data-question-list class="stack">${(c.questions.length ? c.questions : [null]).map(q => QuestionEditorRow({ question: q })).join('')}</div>
-          <div>${Button({ label: 'Add question', icon: 'plus', action: 'add-question', small: true })}</div>
+          <div data-question-list class="stack">${(c.questions.length ? c.questions : [null]).map(q => QuestionEditorRow({ question: q, locked })).join('')}</div>
+          ${locked ? '' : `<div>${Button({ label: 'Add question', icon: 'plus', action: 'add-question', small: true })}</div>`}
         </div>
         <p data-show-when="completionMethod=photo" class="small muted">Employees upload a photo. It counts at once.</p>
         ${Field({ label: 'How often one employee may complete it', id: 'f-frequency', control: `<select id="f-frequency" name="frequency">${Object.entries(FREQUENCY_LABELS).map(([v, l]) => `<option value="${v}"${v === c.frequency ? ' selected' : ''}>${l}</option>`).join('')}</select>`, hint: 'For example, “Once a day” for cycling to work every morning.' })}
@@ -2018,7 +2023,10 @@ function ChallengeFormScreen({ data, params }) {
       </div>` })}
       ${Card({ title: 'Group challenge', body: `<div class="form">
         <label class="switch"><input type="checkbox" name="isGroupChallenge"${c.isGroupChallenge ? ' checked' : ''}${lockAttr}> This is a group challenge</label>
-        <div data-show-when="isGroupChallenge" class="stack">
+        ${existingGroups ? `<div class="stack">
+          ${Notice({ icon: 'lock', text: `<p>The groups were formed ${c.groupForming === 'manual' ? 'by hand' : 'at random'} when the challenge started: ${plural(existingGroups.items.length, 'group', 'groups')} of ${c.groupSize}. They can no longer be changed.</p>` })}
+          ${GroupsPreview({ names: existingGroups.items.flatMap(g => g.memberIds.map(id => findMember(data, id).name)), groupSize: c.groupSize })}
+        </div>` : `<div data-show-when="isGroupChallenge" class="stack">
           ${Notice({ text: '<p>Every member of a group must complete the challenge for the group to complete it. The points are split equally among the members of the group. The groups are formed from all employees.</p>' })}
           ${Field({ label: 'Group size', id: 'f-group-size', hint: 'At least 5, so that group results stay anonymous.', control: `<input id="f-group-size" type="number" min="5" name="groupSize" value="${c.groupSize || 5}" required style="max-width:160px" data-change="group-size">` })}
           <div class="inline-choices">${radio('groupForming', 'random', 'Form the groups at random', c.groupForming !== 'manual')}${radio('groupForming', 'manual', 'Form the groups by hand', c.groupForming === 'manual')}</div>
@@ -2030,7 +2038,7 @@ function ChallengeFormScreen({ data, params }) {
             <input type="search" placeholder="Search by name" aria-label="Search employees" data-input="filter-rows" style="max-width:360px">
             <div data-groups-manual>${ManualGroupsTable({ employees, groupSize: c.groupSize || 5 })}</div>
           </div>
-        </div>
+        </div>`}
       </div>` })}
       <div class="row">${Button({ label: editing ? 'Save changes' : 'Create challenge', variant: 'primary', type: 'submit' })}${Button({ label: 'Cancel', href: editing ? href('/admin/challenges/' + editing.id) : href('/admin/challenges'), variant: 'ghost' })}</div>
     </form>`;
