@@ -1449,15 +1449,25 @@ function ManualGroupsTable({ employees, groupSize }) {
   return Table({
     columns: [
       { label: 'Employee', render: m => esc(m.name) },
-      { label: 'Group', render: (m, i) => `<select name="group-${m.id}" aria-label="Group of ${esc(m.name)}" style="max-width:140px">${Array.from({ length: groupCount }, (_, g) => `<option${g === groupOf.get(m.id) ? ' selected' : ''}>Group ${g + 1}</option>`).join('')}</select>` },
+      { label: 'Group', render: (m, i) => `<select name="group-${m.id}" data-change="manual-group" data-manual-group aria-label="Group of ${esc(m.name)}" style="max-width:140px">${Array.from({ length: groupCount }, (_, g) => `<option${g === groupOf.get(m.id) ? ' selected' : ''}>Group ${g + 1}</option>`).join('')}</select>` },
     ],
     rows: employees,
     rowAttrs: m => `data-search="${esc(m.name.toLowerCase())}"`,
-  }) + `<p class="small muted">${plural(employees.length, 'employee', 'employees')} in ${plural(groupCount, 'group', 'groups')} of ${groupSize}${groups.some(g => g.length > groupSize) ? ' or more' : ''}.</p>`;
+  }) + `<p class="small" data-groups-summary>${ManualGroupsSummary({ sizes: groups.map(g => g.length), groupSize })}</p>`;
+}
+/* The sizes of the groups formed by hand, with a warning for a group that is too small. */
+function ManualGroupsSummary({ sizes, groupSize }) {
+  const filled = sizes.filter(n => n > 0);
+  const small = filled.filter(n => n < groupSize);
+  const text = `${plural(sum(filled), 'employee', 'employees')} in ${plural(filled.length, 'group', 'groups')}: ${sizes.map((n, i) => n ? `Group ${i + 1} has ${n}` : null).filter(Boolean).slice(0, 8).join(', ')}${filled.length > 8 ? ', …' : ''}.`;
+  return small.length
+    ? `<span style="color:var(--color-danger)">${text} ${plural(small.length, 'group has', 'groups have')} fewer than ${groupSize} members. Move people so that every group has at least ${groupSize}.</span>`
+    : `<span class="muted">${text}</span>`;
 }
 
 /* A preview of groups formed at random (US-07). */
 function GroupsPreview({ names, groupSize, shown = 3 }) {
+  if (names.length < groupSize) return `<p class="small" style="color:var(--color-danger)">Only ${plural(names.length, 'employee', 'employees')}: a group of ${groupSize} cannot be formed. Choose a smaller group size.</p>`;
   const groups = splitIntoGroups(names, groupSize);
   const larger = groups.filter(g => g.length > groupSize).length;
   return `<p class="small"><strong>${plural(names.length, 'employee', 'employees')} → ${plural(groups.length, 'group', 'groups')}</strong>${larger ? ` (${plural(larger, 'group gets', 'groups get')} extra members, so that no group has fewer than ${groupSize})` : ''}</p>
@@ -2091,7 +2101,9 @@ function AdminChallengeScreen({ data, params }) {
         ${StatTile({ label: 'Completions', value: formatNumber(r.completions), hint: c.isGroupChallenge ? 'Completions of single members' : null })}
         ${StatTile({ label: 'Donated', value: formatMoney(r.donated), hint: r.donated.amount ? 'Paid out' : c.status !== 'active' ? null : c.donationKind === 'goal' && !c.progress.goalReached ? `${formatMoney(c.goalAmount)} if the goal is reached` : `${formatMoney(c.progress.pledged)} when it ends` })}
       </div>
-      ${AdminResultTables({ data, results: r, showAll: params.named === 'all', showAllHref: all => href('/admin/challenges/' + c.id, all ? { named: 'all' } : {}) })}
+      ${c.isGroupChallenge
+        ? AdminResultTables({ data, results: { ...r, namedEmployees: null }, showAll: false, showAllHref: () => '' })
+        : AdminResultTables({ data, results: r, showAll: params.named === 'all', showAllHref: all => href('/admin/challenges/' + c.id, all ? { named: 'all' } : {}) })}
       ${groups ? `<h3 style="margin-top:var(--space-5)">Groups</h3>
         <div class="stats">
           ${StatTile({ label: 'Groups', value: formatNumber(groups.items.length), hint: `${c.groupSize} members each` })}
@@ -2115,6 +2127,10 @@ function AdminResultTables({ data, results, showAll, showAllHref }) {
     ],
     rows: results.departments.items,
   })}<p class="small muted">Departments with fewer than 5 employees are hidden.</p>` : '';
+  if (!results.namedEmployees) {
+    return departments + `<h3 style="margin-top:var(--space-5)">Employees who show you their results</h3>
+      <p class="muted">Not shown for a group challenge: a group completes only when all its members do, so one member's result would show the result of the whole group.</p>`;
+  }
   const named = results.namedEmployees.items;
   return departments + `<h3 style="margin-top:var(--space-5)">Employees who show you their results</h3>
     ${named.length ? Table({
@@ -2497,6 +2513,32 @@ function validDates(form) {
     form.elements.endsAt.focus();
     return false;
   }
+  return validGroups(form);
+}
+/* Sizes of the groups formed by hand, read from the group selects. */
+function manualGroupSizes(form) {
+  const selects = [...form.querySelectorAll('[data-manual-group]')];
+  const sizes = Array.from({ length: selects.length ? selects[0].options.length : 0 }, () => 0);
+  selects.forEach(sel => { sizes[sel.selectedIndex] += 1; });
+  return sizes;
+}
+/* A new group challenge needs enough employees, and no group formed by hand
+   may be smaller than the group size. */
+function validGroups(form) {
+  const box = form.elements.isGroupChallenge;
+  const sizeField = form.elements.groupSize;
+  if (!box || !box.checked || !sizeField || sizeField.disabled) return true;
+  const groupSize = Number(sizeField.value);
+  const employees = DATA[STATE.company].members.items.length;
+  if (employees < groupSize) {
+    showToast(`There are only ${employees} employees: choose a group size of at most ${employees}.`, 'error');
+    sizeField.focus();
+    return false;
+  }
+  if (form.elements.groupForming.value === 'manual' && manualGroupSizes(form).some(n => n > 0 && n < groupSize)) {
+    showToast(`Every group needs at least ${groupSize} members. Move people between the groups.`, 'error');
+    return false;
+  }
   return true;
 }
 
@@ -2529,6 +2571,11 @@ const CHANGES = {
     form.querySelector('[data-groups-preview]').innerHTML = GroupsPreview({ names, groupSize });
     form.querySelector('[data-groups-manual]').innerHTML = ManualGroupsTable({ employees, groupSize });
     updateConditionalFields(form);
+  },
+  'manual-group': el => {
+    const form = el.closest('form');
+    const groupSize = Math.max(5, Number(form.elements.groupSize.value) || 5);
+    form.querySelector('[data-groups-summary]').innerHTML = ManualGroupsSummary({ sizes: manualGroupSizes(form), groupSize });
   },
   'preview-role': el => switchScenario(el.value, STATE.company),
   'preview-company': el => switchScenario(STATE.role, el.value),
