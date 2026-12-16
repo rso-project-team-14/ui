@@ -1,28 +1,44 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  name: ui
   labels:
     app: ui
-  name: ui
 spec:
   replicas: 3
   selector:
     matchLabels:
       app: ui
   strategy:
+    type: RollingUpdate
     rollingUpdate:
       maxSurge: 1
       maxUnavailable: 1
-    type: RollingUpdate
   template:
     metadata:
       labels:
         app: ui
     spec:
       containers:
-      - image: ui:dev-1796928640
-        imagePullPolicy: IfNotPresent
-        name: ui
-      dnsPolicy: ClusterFirst
-      restartPolicy: Always
-      schedulerName: default-scheduler
+        - name: ui
+          image: ui:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 80
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 80
+            periodSeconds: 10
+      terminationGracePeriodSeconds: 30
