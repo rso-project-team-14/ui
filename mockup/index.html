@@ -2016,7 +2016,7 @@ function ChallengeFormScreen({ data, params }) {
       back: editing ? { label: editing.title, href: href('/admin/challenges/' + editing.id) } : { label: 'All challenges', href: href('/admin/challenges') },
     })
     + `<form class="form" data-submit="${editing ? 'challenge-edit' : 'challenge-create'}"${editing ? ` data-id="${editing.id}"` : ''}>
-      ${locked ? Notice({ tone: 'warning', icon: 'lock', text: `<p>${editing.isGroupChallenge ? 'Groups' : 'Employees'} completed this challenge ${plural(editing.progress.completions, 'time', 'times')} already, so how it is completed, the survey questions, the donation${editing.isGroupChallenge ? ', and the groups' : ''} can no longer be changed.</p>` }) : ''}
+      ${locked ? Notice({ tone: 'warning', icon: 'lock', text: `<p>${editing.isGroupChallenge ? 'Groups' : 'Employees'} completed this challenge ${plural(editing.progress.completions, 'time', 'times')} already, so how it is completed, the survey questions, ${editing.isGroupChallenge ? 'the donation, and the groups' : 'and the donation'} can no longer be changed.</p>` }) : ''}
       ${Card({ title: 'Basics', body: `<div class="form">
         ${Field({ label: 'Title', id: 'f-title', control: `<input id="f-title" type="text" name="title" value="${esc(c.title)}" placeholder="Cycle to work" required>` })}
         ${Field({ label: 'Description', id: 'f-description', control: `<textarea id="f-description" name="description" placeholder="What is the challenge about?" required>${esc(c.description)}</textarea>` })}
