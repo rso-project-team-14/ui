@@ -1,0 +1,2668 @@
+<!DOCTYPE html>
+<!--
+=============================================================================
+  Mi: clickable mockup (Stage 1.5)
+=============================================================================
+  One file, no dependencies: open it from the disk with a double click.
+  Nothing is saved: reloading the page returns to the starting state.
+  The plan and the rules are in rso-project-team-14/general:
+  plan.md and docs/stages/stage-1-5-mockup.md. The user stories live in
+  the "Mi: User stories" Google Doc; their texts are copied into
+  USER_STORIES below for the story references.
+
+  FILE LAYOUT (search for the "=====" comment headers)
+    STYLES            CSS variables first, then layout, shared parts, screens
+    DATA              USER_STORIES, sample data seeds, buildScenario() -> DATA
+    SHARED PARTS      formatting helpers and components used by every screen
+    MODALS            dialogs opened from screens
+    SCREENS           one block per screen, named after its user stories
+    NAVIGATION        ROUTES (hash -> screen), actions, form handlers, render
+    MOCKUP ONLY       PreviewControls and StoryRefs: not rebuilt in React
+
+  URL: #/<path>?role=<role>&company=<company>[&other params]
+    role:    employee | employee-department | admin
+    company: small | small-departments | large | large-departments
+    No role or company: employee in small-departments.
+
+  FLOW (route -> screen function -> user stories: what leads where)
+  Signed out (no app header)
+    #/sign-in               SignInScreen            US-01
+        "Sign in with Google" or the app login form (any input) -> role home:
+        employee roles #/challenges, admin #/admin/challenges.
+    #/join/:code            JoinScreen              US-02
+        Valid invite: privacy notice, join with Google or app login -> #/welcome.
+        Expired, revoked or unknown code: error -> #/sign-in.
+    #/welcome               WelcomeScreen           US-22, US-19
+        Choose who can see my results -> #/challenges.
+  Employee (roles employee and employee-department)
+    #/challenges            ChallengesScreen        US-03, US-11
+        ?view=list|calendar, ?month=YYYY-MM for the calendar.
+        Card or calendar entry -> #/challenges/:id.
+        "Add to my Google Calendar" -> confirm modal -> toast.
+    #/challenges/:id        ChallengeScreen         US-03, US-04, US-12
+        Details, progress, my group (group challenge), survey or photo form.
+        Green "Donate" -> #/challenges/:id/done.
+        "Leaderboard" -> #/leaderboards?board=challenge&challenge=:id.
+        "Give feedback" -> #/feedback?challenge=:id.
+    #/challenges/:id/done   ChallengeDoneScreen     US-12, US-13, US-15
+        "€X was donated to Y". Share -> share modal. Feedback -> #/feedback.
+    #/impact                ImpactScreen            US-05, US-19, US-13
+        ?scope=me|department|company, ?period=week|month|6months|year|total.
+        "Change" (who sees my results) -> visibility modal. Share -> share modal.
+    #/leaderboards          LeaderboardsScreen      US-14
+        ?board=company|department|departments|challenge,
+        ?challenge=:id, ?by=people|departments|groups.
+    #/feedback              FeedbackScreen          US-15
+        App feedback and challenge feedback -> toast. ?challenge=:id preselects.
+    #/settings              SettingsScreen          US-19
+        Who can see my results -> toast. "Sign out" -> #/sign-in.
+  Corporate admin (role admin)
+    #/admin/challenges      AdminChallengesScreen   US-08
+        ?status=all|active|scheduled|ended|cancelled.
+        "New challenge" -> #/admin/challenges/new. Row -> #/admin/challenges/:id.
+    #/admin/challenges/new  ChallengeFormScreen     US-07
+        Create -> toast -> #/admin/challenges.
+    #/admin/challenges/:id  AdminChallengeScreen    US-08, US-09, US-17, US-20
+        "Edit" -> #/admin/challenges/:id/edit.
+        "End early" / "Cancel" -> confirm modal -> toast -> #/admin/challenges.
+    #/admin/challenges/:id/edit  ChallengeFormScreen  US-20, US-07
+        Save -> toast -> #/admin/challenges/:id.
+    #/admin/results         AdminResultsScreen      US-09, US-16
+        Share -> share modal.
+    #/admin/donations       DonationsScreen         US-21
+    #/admin/feedback        AdminFeedbackScreen     US-17
+        Challenge title -> #/admin/challenges/:id.
+    #/admin/members         MembersScreen           US-23
+        "Remove" -> confirm modal -> toast.
+    #/admin/departments     DepartmentsScreen       US-18
+        Create a department, move a member -> toast.
+    #/admin/invites         InvitesScreen           US-06
+        Create -> modal with the new link. "Revoke" -> confirm modal -> toast.
+    #/admin/calendar        CalendarSyncScreen      US-10
+        Copy the share link, automatic sync on/off -> toast.
+  App header
+    Employee: Challenges, Impact, Leaderboards, Feedback; menu: Settings, Sign out.
+    Admin: Challenges, Results, Donations, Feedback, People (Members,
+    Departments, Invite links), Calendar; menu: Sign out.
+
+  DEFAULTS THE STORIES LEAVE OPEN (mockup only, not product decisions)
+    - Group challenges: the groups are formed from all employees, groups of 5.
+      A group completes it when all members have; the points are split equally.
+      Groups rank by points, then by who finished earlier.
+    - A goal challenge's money is shared over its completions: my share is
+      the donation x my completions / all completions (at least the goal).
+    - "Contributed" counts every completion; "donated" counts only money that
+      was already paid out. Money is paid out when a challenge ends.
+    - A set of fewer than 5 employees (a department) shows no statistics.
+    - Cancelled: nothing is donated. Ended early: what was earned is donated.
+=============================================================================
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi: clickable mockup</title>
+<style>
+/* =============================================================================
+   STYLES
+   ========================================================================== */
+
+/* ----- Design tokens: change the look here -------------------------------- */
+:root {
+  --font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-md: 1rem;
+  --font-size-lg: 1.25rem;
+  --font-size-xl: 1.625rem;
+  --font-size-xxl: 2rem;
+
+  --color-bg: #f5f7f6;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f0f3f2;
+  --color-text: #1d2724;
+  --color-muted: #5f6d68;
+  --color-border: #dde3e1;
+  --color-primary: #23675a;
+  --color-primary-dark: #194d43;
+  --color-primary-soft: #e3f1ed;
+  --color-donate: #1e9e4a;
+  --color-donate-dark: #157a38;
+  --color-danger: #b42335;
+  --color-danger-soft: #fbe9eb;
+  --color-warning: #8a5a00;
+  --color-warning-soft: #fff4dc;
+  --color-info-soft: #e8f0fb;
+  --color-highlight: #fff8d6;
+  --color-chart-1: #23675a;
+  --color-chart-2: #4f8fd6;
+  --color-chart-3: #d6894f;
+  --color-chart-4: #9a6fd0;
+
+  --color-preview-bg: #2b2140;
+  --color-preview-text: #f2edff;
+  --color-preview-accent: #c9b5ff;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --shadow-card: 0 1px 2px rgba(20, 40, 35, 0.06), 0 2px 8px rgba(20, 40, 35, 0.05);
+  --shadow-pop: 0 8px 28px rgba(20, 20, 40, 0.22);
+  --page-width: 1080px;
+}
+
+/* ----- Base --------------------------------------------------------------- */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font-family);
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+h1, h2, h3, h4 { line-height: 1.25; margin: 0 0 var(--space-2); }
+h1 { font-size: var(--font-size-xl); }
+h2 { font-size: var(--font-size-lg); }
+h3 { font-size: var(--font-size-md); }
+p { margin: 0 0 var(--space-3); }
+a { color: var(--color-primary); }
+small, .small { font-size: var(--font-size-sm); }
+.muted { color: var(--color-muted); }
+.nowrap { white-space: nowrap; }
+.right { text-align: right; }
+.stack > * + * { margin-top: var(--space-4); }
+.row { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
+.row--between { justify-content: space-between; }
+.spacer { flex: 1; }
+[hidden] { display: none !important; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ----- Page layout -------------------------------------------------------- */
+.page { max-width: var(--page-width); margin: 0 auto; padding: var(--space-5) var(--space-4) var(--space-7); }
+.page-header { display: flex; gap: var(--space-4); align-items: flex-start; justify-content: space-between; flex-wrap: wrap; margin-bottom: var(--space-5); }
+.page-header__text { min-width: 0; }
+.page-header__text p { margin: 0; }
+.page-header__actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.back-link { display: inline-block; margin-bottom: var(--space-2); font-size: var(--font-size-sm); text-decoration: none; }
+.layout-2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--space-4); }
+.section { margin-top: var(--space-6); }
+.section:first-child { margin-top: 0; }
+.section > h2 { margin-bottom: var(--space-3); }
+
+/* ----- App header --------------------------------------------------------- */
+.app-header { background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
+.app-header__inner { max-width: var(--page-width); margin: 0 auto; padding: 0 var(--space-4); display: flex; align-items: center; gap: var(--space-4); min-height: 60px; }
+.logo { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 700; font-size: var(--font-size-lg); color: var(--color-primary); text-decoration: none; }
+.logo__mark { width: 32px; height: 32px; border-radius: 9px; background: var(--color-primary); color: #fff; display: inline-grid; place-items: center; font-size: var(--font-size-md); }
+.app-header__company { color: var(--color-muted); font-size: var(--font-size-sm); white-space: nowrap; }
+.app-nav { display: flex; gap: var(--space-1); flex: 1; overflow-x: auto; scrollbar-width: none; }
+.app-nav a { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); color: var(--color-text); text-decoration: none; font-size: var(--font-size-sm); font-weight: 500; white-space: nowrap; }
+.app-nav a:hover { background: var(--color-surface-muted); }
+.app-nav a.is-active { background: var(--color-primary-soft); color: var(--color-primary-dark); }
+.user-menu { position: relative; }
+.user-menu summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1); border-radius: 999px; }
+.user-menu summary::-webkit-details-marker { display: none; }
+.user-menu__name { font-size: var(--font-size-sm); }
+.user-menu__panel { position: absolute; right: 0; top: calc(100% + 6px); min-width: 210px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); padding: var(--space-2); z-index: 20; }
+.user-menu__panel a, .user-menu__panel button { display: block; width: 100%; text-align: left; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); color: var(--color-text); text-decoration: none; font: inherit; font-size: var(--font-size-sm); background: none; border: 0; cursor: pointer; }
+.user-menu__panel a:hover, .user-menu__panel button:hover { background: var(--color-surface-muted); }
+.user-menu__meta { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-border); margin-bottom: var(--space-1); font-size: var(--font-size-sm); }
+.avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary-dark); display: inline-grid; place-items: center; font-size: var(--font-size-xs); font-weight: 700; flex: none; }
+.avatar--sm { width: 28px; height: 28px; }
+
+/* ----- Cards, badges, buttons --------------------------------------------- */
+.card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-5); box-shadow: var(--shadow-card); }
+.card > h2, .card > h3 { margin-bottom: var(--space-3); }
+.card--tight { padding: var(--space-4); }
+.card__footer { margin-top: var(--space-4); display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: var(--font-size-xs); font-weight: 600; background: var(--color-surface-muted); color: var(--color-muted); white-space: nowrap; }
+.badge--primary { background: var(--color-primary-soft); color: var(--color-primary-dark); }
+.badge--success { background: #e2f6e9; color: #18693a; }
+.badge--warning { background: var(--color-warning-soft); color: var(--color-warning); }
+.badge--danger { background: var(--color-danger-soft); color: var(--color-danger); }
+.badge--info { background: var(--color-info-soft); color: #2a5a9a; }
+.badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); padding: 9px 16px; border-radius: var(--radius-sm); border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--font-size-sm); font-weight: 600; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.btn:hover { background: var(--color-surface-muted); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn--primary { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.btn--primary:hover { background: var(--color-primary-dark); }
+.btn--danger { color: var(--color-danger); border-color: #efc3c9; }
+.btn--danger:hover { background: var(--color-danger-soft); }
+.btn--danger-solid { background: var(--color-danger); border-color: var(--color-danger); color: #fff; }
+.btn--danger-solid:hover { background: #8f1b2a; }
+.btn--ghost { border-color: transparent; background: transparent; }
+.btn--small { padding: 5px 10px; font-size: var(--font-size-xs); }
+.btn--block { width: 100%; }
+.btn--google { width: 100%; padding: 11px 16px; }
+.btn--donate { width: 100%; padding: 18px 24px; font-size: var(--font-size-lg); background: var(--color-donate); border-color: var(--color-donate); color: #fff; border-radius: var(--radius-md); box-shadow: 0 4px 14px rgba(30, 158, 74, 0.35); }
+.btn--donate:hover { background: var(--color-donate-dark); }
+
+/* ----- Tabs --------------------------------------------------------------- */
+.tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--color-border); margin-bottom: var(--space-4); overflow-x: auto; scrollbar-width: none; }
+.tabs a { padding: var(--space-2) var(--space-3); color: var(--color-muted); text-decoration: none; font-size: var(--font-size-sm); font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.tabs a.is-active { color: var(--color-primary-dark); border-bottom-color: var(--color-primary); }
+.pills { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-4); }
+.pills a { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); text-decoration: none; font-size: var(--font-size-sm); }
+.pills a.is-active { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+
+/* ----- Progress, stats ---------------------------------------------------- */
+.progress { height: 10px; background: var(--color-surface-muted); border-radius: 999px; overflow: hidden; }
+.progress__bar { height: 100%; background: var(--color-primary); border-radius: 999px; }
+.progress__bar--done { background: var(--color-donate); }
+.progress-block__label { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--font-size-sm); margin-bottom: var(--space-1); }
+.progress-block__label strong { font-weight: 600; }
+.progress-block__hint { font-size: var(--font-size-sm); color: var(--color-muted); margin-top: var(--space-1); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-3); }
+.stat { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); }
+.stat__label { font-size: var(--font-size-sm); color: var(--color-muted); }
+.stat__value { font-size: var(--font-size-xl); font-weight: 700; margin-top: 2px; }
+.stat__hint { font-size: var(--font-size-xs); color: var(--color-muted); margin-top: 2px; }
+
+/* ----- Notices ------------------------------------------------------------ */
+.notice { display: flex; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-info-soft); font-size: var(--font-size-sm); }
+.notice--warning { background: var(--color-warning-soft); }
+.notice--danger { background: var(--color-danger-soft); }
+.notice--success { background: #e2f6e9; }
+.notice svg { flex: none; margin-top: 2px; }
+.notice p:last-child { margin-bottom: 0; }
+
+/* ----- Tables ------------------------------------------------------------- */
+.table-wrap { overflow-x: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
+th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--color-border); vertical-align: middle; }
+th { font-weight: 600; color: var(--color-muted); background: var(--color-surface-muted); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+tr.is-me td { background: var(--color-highlight); font-weight: 600; }
+tr.is-gap td { text-align: center; color: var(--color-muted); padding: 4px; }
+tr.is-link { cursor: pointer; }
+tr.is-link:hover td { background: var(--color-surface-muted); }
+.rank { display: inline-grid; place-items: center; min-width: 28px; height: 28px; border-radius: 50%; background: var(--color-surface-muted); font-weight: 700; font-size: var(--font-size-xs); }
+.rank--1 { background: #f8e08e; }
+.rank--2 { background: #e3e6ea; }
+.rank--3 { background: #f1cfa9; }
+.person { display: flex; align-items: center; gap: var(--space-2); }
+.anonymous { color: var(--color-muted); font-style: italic; }
+
+/* ----- Forms -------------------------------------------------------------- */
+.form { display: grid; gap: var(--space-4); }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+.field { display: grid; gap: var(--space-1); }
+.field__label { font-size: var(--font-size-sm); font-weight: 600; }
+.field__hint { font-size: var(--font-size-xs); color: var(--color-muted); }
+input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="date"], input[type="search"], select, textarea {
+  width: 100%; padding: 9px 11px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-sm); background: var(--color-surface); color: var(--color-text);
+}
+textarea { min-height: 88px; resize: vertical; }
+input:focus, select:focus, textarea:focus, .btn:focus-visible, a:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+fieldset { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); margin: 0; }
+legend { font-weight: 600; font-size: var(--font-size-sm); padding: 0 var(--space-1); }
+.choice-list { display: grid; gap: var(--space-2); }
+.choice { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); cursor: pointer; background: var(--color-surface); }
+.choice:has(input:checked) { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.choice input { margin-top: 3px; }
+.choice__title { font-weight: 600; font-size: var(--font-size-sm); }
+.choice__text { font-size: var(--font-size-xs); color: var(--color-muted); }
+.inline-choices { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.inline-choices label { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); font-size: var(--font-size-sm); cursor: pointer; background: var(--color-surface); }
+.inline-choices label:has(input:checked) { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.rating { display: flex; gap: var(--space-2); }
+.rating label { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--color-border); border-radius: var(--radius-sm); cursor: pointer; font-weight: 600; }
+.rating input { position: absolute; opacity: 0; pointer-events: none; }
+.rating label:has(input:checked) { background: var(--color-primary); color: #fff; border-color: var(--color-primary); }
+.switch { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; font-size: var(--font-size-sm); font-weight: 600; }
+.upload { display: grid; place-items: center; gap: var(--space-2); padding: var(--space-5); border: 2px dashed var(--color-border); border-radius: var(--radius-md); text-align: center; background: var(--color-surface-muted); cursor: pointer; }
+.upload input { max-width: 100%; }
+.upload__preview { max-width: 100%; max-height: 220px; border-radius: var(--radius-sm); }
+.question-editor { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-muted); }
+.question-editor__row { display: grid; grid-template-columns: 1fr 160px auto; gap: var(--space-2); align-items: center; }
+.divider { display: flex; align-items: center; gap: var(--space-3); color: var(--color-muted); font-size: var(--font-size-sm); margin: var(--space-4) 0; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--color-border); }
+
+/* ----- Sign-in, join, welcome --------------------------------------------- */
+.auth { min-height: calc(100vh - 120px); display: grid; place-items: center; padding: var(--space-6) var(--space-4); }
+.auth__card { width: 100%; max-width: 440px; }
+.auth__card--wide { max-width: 620px; }
+.auth__logo { margin-bottom: var(--space-4); }
+
+/* ----- Challenges --------------------------------------------------------- */
+.challenge-card { display: flex; flex-direction: column; gap: var(--space-3); color: inherit; text-decoration: none; transition: border-color 0.15s, box-shadow 0.15s; }
+.challenge-card:hover { border-color: var(--color-primary); box-shadow: var(--shadow-pop); }
+.challenge-card h3 { margin: 0; font-size: var(--font-size-md); }
+.challenge-card__org { font-size: var(--font-size-sm); color: var(--color-muted); margin: 0; }
+.challenge-card__meta { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--font-size-xs); color: var(--color-muted); margin-top: auto; flex-wrap: wrap; }
+.my-status { font-size: var(--font-size-sm); font-weight: 600; color: var(--color-primary-dark); }
+.prose p { white-space: pre-line; }
+.key-values { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-4); font-size: var(--font-size-sm); margin: 0; }
+.key-values dt { color: var(--color-muted); }
+.key-values dd { margin: 0; font-weight: 500; }
+.member-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.member-list li { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-size-sm); }
+.member-list .status { margin-left: auto; }
+.success { text-align: center; max-width: 560px; margin: var(--space-6) auto 0; }
+.success__icon { width: 76px; height: 76px; border-radius: 50%; background: #e2f6e9; color: var(--color-donate); display: inline-grid; place-items: center; margin-bottom: var(--space-4); }
+.success__amount { font-size: var(--font-size-xxl); font-weight: 800; color: var(--color-donate-dark); margin: var(--space-2) 0; }
+
+/* ----- Calendar ----------------------------------------------------------- */
+.calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; background: var(--color-surface); }
+.calendar__head { padding: var(--space-2); font-size: var(--font-size-xs); font-weight: 700; color: var(--color-muted); background: var(--color-surface-muted); text-align: center; }
+.calendar__day { min-height: 92px; padding: 4px; border-top: 1px solid var(--color-border); border-left: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.calendar__day:nth-child(7n + 1) { border-left: 0; }
+.calendar__day--other { background: #fafbfb; color: #b5bfbb; }
+.calendar__day--today .calendar__date { background: var(--color-primary); color: #fff; }
+.calendar__date { font-size: var(--font-size-xs); font-weight: 700; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; }
+.calendar__event { display: block; font-size: 11px; line-height: 1.3; padding: 1px 5px; border-radius: 4px; color: #fff; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calendar__more { font-size: 11px; color: var(--color-muted); padding-left: 4px; }
+.calendar-nav { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
+.calendar-nav h2 { margin: 0; min-width: 170px; text-align: center; }
+.agenda { list-style: none; padding: 0; margin: var(--space-4) 0 0; display: grid; gap: var(--space-2); }
+.agenda a { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); color: inherit; text-decoration: none; font-size: var(--font-size-sm); }
+.agenda__swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+
+/* ----- Modal and toast ---------------------------------------------------- */
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15, 25, 22, 0.45); display: grid; place-items: center; padding: var(--space-4); z-index: 100; }
+.modal { width: 100%; max-width: 520px; max-height: calc(100vh - 32px); overflow-y: auto; background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); padding: var(--space-5); }
+.modal__header { display: flex; align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-3); }
+.modal__header h2 { margin: 0; flex: 1; }
+.modal__actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-5); flex-wrap: wrap; }
+.share-preview { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--color-surface-muted); font-size: var(--font-size-sm); }
+.share-networks { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--space-2); }
+.copy-field { display: flex; gap: var(--space-2); }
+.copy-field input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+#toast-root { position: fixed; left: 50%; bottom: var(--space-5); transform: translateX(-50%); z-index: 120; display: grid; gap: var(--space-2); width: min(520px, calc(100vw - 32px)); }
+.toast { background: #1d2724; color: #fff; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); font-size: var(--font-size-sm); display: flex; gap: var(--space-2); align-items: center; }
+.toast--error { background: var(--color-danger); }
+
+/* ----- Mockup only: preview controls and story references ----------------- */
+.preview-bar { background: var(--color-preview-bg); color: var(--color-preview-text); font-size: var(--font-size-xs); border-bottom: 2px dashed var(--color-preview-accent); position: relative; z-index: 30; }
+.preview-bar__inner { max-width: var(--page-width); margin: 0 auto; padding: 6px var(--space-4); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; }
+.preview-bar__label { font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-preview-accent); }
+.preview-bar label { display: inline-flex; gap: 6px; align-items: center; }
+.preview-bar select { width: auto; padding: 3px 6px; font-size: var(--font-size-xs); background: #3b2f57; color: var(--color-preview-text); border-color: #5a4a80; }
+.preview-bar a { color: var(--color-preview-accent); }
+.story-refs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
+.story-ref { position: relative; display: inline-block; padding: 1px 7px; border: 1px solid var(--color-preview-accent); border-radius: 999px; color: var(--color-preview-text); font-weight: 700; cursor: help; outline: none; }
+.story-ref:hover, .story-ref:focus { background: var(--color-preview-accent); color: var(--color-preview-bg); }
+.story-ref__popup { display: none; position: absolute; top: calc(100% + 8px); left: 0; width: min(380px, 86vw); padding: var(--space-3) var(--space-4); background: #fff; color: var(--color-text); border: 2px solid var(--color-preview-bg); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); font-weight: 400; font-size: var(--font-size-sm); line-height: 1.45; z-index: 40; cursor: auto; }
+.story-ref__popup strong { display: block; margin-bottom: 4px; }
+.story-ref:hover .story-ref__popup, .story-ref:focus .story-ref__popup, .story-ref:focus-within .story-ref__popup { display: block; }
+
+/* ----- Narrow screens ----------------------------------------------------- */
+@media (max-width: 820px) {
+  .layout-2 { grid-template-columns: minmax(0, 1fr); }
+  .calendar-nav { flex-wrap: wrap; }
+  .calendar-nav h2 { min-width: 0; }
+  .story-ref { position: static; }
+  .story-ref__popup { left: var(--space-3); right: var(--space-3); width: auto; }
+  .form-grid { grid-template-columns: 1fr; }
+  .question-editor__row { grid-template-columns: 1fr; }
+  .tabs { flex-wrap: wrap; }
+  .app-header__inner { flex-wrap: wrap; padding-top: var(--space-2); gap: var(--space-2); }
+  .app-header__company { display: none; }
+  .app-nav { order: 3; flex-basis: 100%; padding-bottom: var(--space-2); flex-wrap: wrap; }
+  .user-menu { margin-left: auto; }
+  .user-menu__name { display: none; }
+  .page { padding: var(--space-4) var(--space-3) var(--space-7); }
+  .card { padding: var(--space-4); }
+  .calendar__day { min-height: 56px; }
+  .calendar__event { font-size: 0; height: 6px; padding: 0; }
+  .calendar__more { font-size: 10px; }
+  h1 { font-size: var(--font-size-lg); }
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal-root"></div>
+<div id="toast-root" aria-live="polite"></div>
+<script>
+'use strict';
+
+/* =============================================================================
+   DATA
+   Every value the mockup shows comes from this section. USER_STORIES holds
+   the story texts for the story references. SCENARIO_SEEDS and the constants
+   after it are the made-up data of the four company scenarios;
+   buildScenario() turns them into DATA[scenario]: objects in the shape of
+   the future API responses (plan.md 1.6: camelCase, lists as
+   { items, nextCursor }, money as { amount: cents, currency }, every field
+   present, null for no value, UTC timestamps, UUID ids). Leaderboards,
+   progress, and impact are derived from the same completions, so a number
+   is the same on every screen.
+   ========================================================================== */
+
+const TODAY = '2026-12-16';
+
+/* Copied from the "Mi: User stories" Google Doc, the only source.
+   When a story changes there, change its copy here. */
+const USER_STORIES = [
+  { id: 'US-01', role: 'Employee', name: 'Sign in', text: 'As an employee, I want to sign in with Google or with an app login, so that I see my own challenges and impact.' },
+  { id: 'US-02', role: 'Employee', name: 'Join a company', text: 'As an employee, I want to join my company with an invite link, so that I can take part in its challenges.' },
+  { id: 'US-03', role: 'Employee', name: 'Browse challenges', text: 'As an employee, I want to see the open challenges of my company in a list or in a calendar view, with their goal, progress, and the organization they support, so that I can choose one.' },
+  { id: 'US-04', role: 'Employee', name: 'Complete a challenge', text: 'As an employee, I want to open a challenge and answer its short survey or upload a photo as proof, as often as the challenge allows, and in a group challenge see which members of my group have already completed it, so that my completion counts towards the goal.' },
+  { id: 'US-05', role: 'Employee', name: 'See my impact', text: 'As an employee, I want to see the challenges I completed, how much I contributed to their donations, and how much was actually donated, for me, my department, and my whole company, for the last week, month, 6 months, year, or in total, so that I know what my effort achieved.' },
+  { id: 'US-11', role: 'Employee', name: 'Add the company calendar', text: "As an employee, I want a button that adds my company's Google Calendar to my own Google Calendar, so that I see the challenges next to my other events." },
+  { id: 'US-12', role: 'Employee', name: 'Donate by completing', text: 'As an employee, I want to finish a challenge with a big green Donate button, so that I feel my completion turns into a real donation.' },
+  { id: 'US-13', role: 'Employee', name: 'Share my part', text: "As an employee, I want to share on social media my own achievements, my department's, or my company's, such as taking part in a challenge, so that others see what I helped achieve." },
+  { id: 'US-14', role: 'Employee', name: 'See the leaderboards', text: 'As an employee, I want to see the all-time leaderboards of the people in my company and in my department, the ranking of the departments by their total points, and the leaderboard of each challenge, also shown by department and, for a group challenge, by group, ranked by points, showing the order and the names only of colleagues who chose to show their results to other employees, so that I am motivated to do more.' },
+  { id: 'US-15', role: 'Employee', name: 'Give feedback', text: 'As an employee, I want to give feedback on the app and on a challenge I took part in, so that the Mi team can improve the app and my company can improve its challenges.' },
+  { id: 'US-19', role: 'Employee', name: 'Show my results', text: 'As an employee, I want to choose whether my corporate admin, other employees, or both may see my results, and to change it at any time in my settings or with an opt-in/out button on my impact screen, so that I can receive prizes while I stay in control of my privacy.' },
+  { id: 'US-22', role: 'Employee', name: 'Welcome setup', text: 'As an employee, when I sign in for the first time, I want a short welcome setup where I choose who can see my results (nobody, my corporate admin, other employees, or both), so that I can decide from the start what others see about me.' },
+  { id: 'US-06', role: 'Corporate admin', name: 'Invite employees', text: 'As a corporate admin, I want to create an invite link with an expiry date and a use limit, so that only my employees can join.' },
+  { id: 'US-07', role: 'Corporate admin', name: 'Create a challenge', text: 'As a corporate admin, I want to create a challenge with a title, a description, instructions for completing it, how it is completed (a survey or a photo as proof), how often one employee may complete it (once, or again and again, such as cycling to work every morning), the kind of donation (a fixed amount if a goal number of completions is reached by the end, or an amount per completion up to a budget), how many points a completion gives, a validity period, the organization that receives the donation, whether it is a group challenge (then I set the group size and form the groups at random or by hand, every member of a group must complete it, and the points are split equally among the members of the group), and an open campaign description where I can explain what the donation is for and any bonus for employees, such as a day off when a goal is reached, so that my employees can start completing it.' },
+  { id: 'US-08', role: 'Corporate admin', name: 'Follow my challenges', text: 'As a corporate admin, I want to see all my challenges with their progress and the budget used, so that I know which ones are working.' },
+  { id: 'US-09', role: 'Corporate admin', name: 'See aggregated results', text: 'As a corporate admin, I want to see the number of participants, completions, and the total donated, for the whole company and per department, with the employee names and results of those who chose to show them to me, so that I can report our impact and give prizes while the other employees stay anonymous.' },
+  { id: 'US-10', role: 'Corporate admin', name: 'Share challenges in a calendar', text: 'As a corporate admin, I want my challenges to sync automatically to a Google Calendar that I can share, as soon as they are added, so that employees who do not use the app also know about them.' },
+  { id: 'US-16', role: 'Corporate admin', name: 'Share our impact', text: "As a corporate admin, I want a simple way to share my company's impact on social media, so that others see what we achieved." },
+  { id: 'US-17', role: 'Corporate admin', name: 'Read challenge feedback', text: 'As a corporate admin, I want to read the feedback on my challenges without employee names, so that I can make the next challenges better.' },
+  { id: 'US-18', role: 'Corporate admin', name: 'Organize employees in departments', text: 'As a corporate admin, I want to put my employees into departments, so that the leaderboards and our impact can be compared by department.' },
+  { id: 'US-20', role: 'Corporate admin', name: 'Manage a challenge', text: 'As a corporate admin, I want to edit a challenge, end it early, or cancel it, so that I can react to changes and fix mistakes.' },
+  { id: 'US-21', role: 'Corporate admin', name: 'See our donations', text: 'As a corporate admin, I want to see all donations of my company, with the organization, the amount, and whether the donation has already been paid out, so that I know where our money went.' },
+  { id: 'US-23', role: 'Corporate admin', name: 'Manage members', text: 'As a corporate admin, I want to see the list of my members and remove someone who no longer works at my company, so that only current employees take part.' },
+];
+
+/* The roles of the preview controls. */
+const ROLES = {
+  'employee': { label: 'Employee', isAdmin: false },
+  'employee-department': { label: 'Employee in a department', isAdmin: false },
+  'admin': { label: 'Corporate admin', isAdmin: true },
+};
+const DEFAULT_ROLE = 'employee';
+const DEFAULT_COMPANY = 'small-departments';
+
+/* The four company scenarios. Department sizes add up to fewer than the
+   employee count: the rest belong to no department. */
+const SCENARIO_SEEDS = {
+  'small': {
+    label: 'Small company (20), no departments', randomSeed: 11, size: 'small',
+    company: { id: '0b7f3c52-8d21-4b8e-a6f4-1c9e2d3a4b51', name: 'Acme d.o.o.', domain: 'acme.si', inviteCode: 'ACME-7K2P' },
+    employeeCount: 20, departments: [],
+  },
+  'small-departments': {
+    label: 'Small company (20), with departments', randomSeed: 23, size: 'small',
+    company: { id: '4c2e9a17-3f6b-4d0a-8e5c-7b1d2f3e4a62', name: 'Brightline d.o.o.', domain: 'brightline.si', inviteCode: 'BRIG-7K2P' },
+    employeeCount: 20,
+    departments: [{ name: 'Development', size: 8 }, { name: 'Sales', size: 7 }, { name: 'Finance', size: 3 }],
+  },
+  'large': {
+    label: 'Larger company (300), no departments', randomSeed: 37, size: 'large',
+    company: { id: '9a1d4e63-2b7c-4f8d-b0e1-5c6d7e8f9a73', name: 'Northwind d.d.', domain: 'northwind.si', inviteCode: 'NORT-7K2P' },
+    employeeCount: 300, departments: [],
+  },
+  'large-departments': {
+    label: 'Larger company (300), with departments', randomSeed: 41, size: 'large',
+    company: { id: 'd5e8f1a2-6c3b-4e9d-a7f0-2b3c4d5e6f84', name: 'Globex d.d.', domain: 'globex.si', inviteCode: 'GLOB-7K2P' },
+    employeeCount: 300,
+    departments: [
+      { name: 'Development', size: 110 }, { name: 'Sales', size: 60 }, { name: 'Operations', size: 50 },
+      { name: 'Marketing', size: 40 }, { name: 'Finance', size: 25 }, { name: 'Legal', size: 4 },
+    ],
+  },
+};
+
+/* The people the preview roles sign in as. "employee" is in no department;
+   "employee-department" is in Development. resultsVisibility is
+   nobody | admin | employees | both. */
+const VIEWER_PEOPLE = {
+  'employee': { name: 'John Doe', resultsVisibility: 'employees', departmentName: null },
+  'employee-department': { name: 'Jane Smith', resultsVisibility: 'both', departmentName: 'Development' },
+  'admin': { id: '3e5f7a9b-1c2d-4e3f-8a5b-6c7d8e9f0a15', name: 'Ana Novak', role: 'admin' },
+};
+
+/* Colleagues with fixed names and choices, so that the first groups and the
+   top of the lists look the same in every scenario. */
+const NAMED_COLLEAGUES = [
+  { name: 'Luka Kovač', resultsVisibility: 'both' },
+  { name: 'Maja Horvat', resultsVisibility: 'nobody' },
+  { name: 'Nina Zupan', resultsVisibility: 'employees' },
+  { name: 'Peter Krajnc', resultsVisibility: 'admin' },
+  { name: 'Sara Vidmar', resultsVisibility: 'both' },
+  { name: 'Tom Bizjak', resultsVisibility: 'nobody' },
+  { name: 'Eva Kos', resultsVisibility: 'employees' },
+  { name: 'Marko Golob', resultsVisibility: 'admin' },
+  { name: 'Lara Mlakar', resultsVisibility: 'both' },
+  { name: 'Jan Potočnik', resultsVisibility: 'nobody' },
+];
+const FIRST_NAMES = ['Andrej', 'Barbara', 'Blaž', 'Dejan', 'Ema', 'Gregor', 'Helena', 'Igor', 'Irena', 'Jakob', 'Jure', 'Katja', 'Klemen', 'Lea', 'Matej', 'Mateja', 'Miha', 'Mojca', 'Nejc', 'Neža', 'Petra', 'Primož', 'Rok', 'Simon', 'Špela', 'Tadej', 'Tina', 'Urban', 'Urška', 'Vesna', 'Žiga', 'Alex', 'Chris', 'Emma', 'Lucas', 'Mia', 'Noah', 'Olivia', 'Sophie', 'Anja'];
+const LAST_NAMES = ['Novak', 'Horvat', 'Krajnc', 'Kovačič', 'Zupančič', 'Potočnik', 'Mlakar', 'Kos', 'Vidmar', 'Golob', 'Turk', 'Kralj', 'Božič', 'Korošec', 'Bizjak', 'Zupan', 'Hribar', 'Kavčič', 'Rozman', 'Kastelic', 'Oblak', 'Žagar', 'Petek', 'Kolar', 'Hočevar', 'Košir', 'Koren', 'Klemenčič', 'Zajc', 'Knez', 'Medved', 'Zorko', 'Pirc', 'Brown', 'Miller', 'Wilson', 'Taylor', 'Clark', 'Hall', 'Lewis'];
+
+const ORGANIZATIONS = [
+  { id: 'a1f0c3e2-7b4d-4a6e-9c8b-1d2e3f4a5b01', name: 'Green Future', description: 'Plants trees and restores green areas in Slovenian towns.' },
+  { id: 'b2e1d4f3-8c5e-4b7f-a0d9-2e3f4a5b6c02', name: 'Warm Meals', description: 'Cooks and delivers warm meals to people in need.' },
+  { id: 'c3d2e5a4-9d6f-4c8a-b1e0-3f4a5b6c7d03', name: 'Happy Paws Shelter', description: 'Cares for abandoned dogs and cats until they find a home.' },
+  { id: 'd4c3f6b5-0e7a-4d9b-82f1-4a5b6c7d8e04', name: 'Clean Rivers', description: 'Cleans rivers and lakes and teaches children to protect them.' },
+];
+
+/* The challenges, the same in every scenario. Money is in cents and
+   depends on the size of the company. goalMode tells the builder where the
+   goal lies: "open" (not reached yet), "reached", or "notReached".
+   participationRate and maxShare shape the made-up completions. */
+const CHALLENGE_SEEDS = [
+  {
+    id: '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c01', title: 'Cycle to work',
+    description: 'Leave the car at home and ride your bike to the office. Every ride counts, whether it is 2 or 20 kilometres.',
+    instructions: 'Take a photo of your bike at the office bike rack and upload it. You can complete this challenge once a day.',
+    campaignDescription: 'Every ride adds money for Green Future, which plants trees along the cycling routes in our town.\nIf more than half of us take part this month, everyone who joined gets an extra day off on 31 December.',
+    completionMethod: 'photo', questions: [], frequency: 'daily', donationKind: 'perCompletion', points: 10,
+    startsAt: '2026-11-01', endsAt: '2026-12-31', organizationId: ORGANIZATIONS[0].id,
+    isGroupChallenge: false, groupSize: null, groupForming: null, cancelled: false,
+    money: { small: { amountPerCompletion: 100 }, large: { amountPerCompletion: 100 } },
+    goalMode: null, participationRate: 0.6, maxShare: 0.55, createdAt: '2026-10-24T09:12:00Z',
+  },
+  {
+    id: '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c02', title: 'Sustainability survey',
+    description: 'Tell us how you travel, work, and save energy. The answers help us plan greener offices for next year.',
+    instructions: 'Answer three short questions. It takes about two minutes. You can complete this survey once.',
+    campaignDescription: 'When we reach the goal, the company donates to Green Future for a new urban forest.\nLorem ipsum dolor sit amet, consectetur adipiscing elit. Integer posuere erat a ante.',
+    completionMethod: 'survey',
+    questions: [
+      { id: 'q1', type: 'singleChoice', text: 'How do you usually get to work?', options: ['Car', 'Public transport', 'Bike or on foot', 'I work from home'] },
+      { id: 'q2', type: 'rating', text: 'How important is sustainability to you at work?', options: null },
+      { id: 'q3', type: 'text', text: 'What one change would make our office greener?', options: null },
+    ],
+    frequency: 'once', donationKind: 'goal', points: 20,
+    startsAt: '2026-12-01', endsAt: '2026-12-31', organizationId: ORGANIZATIONS[0].id,
+    isGroupChallenge: false, groupSize: null, groupForming: null, cancelled: false,
+    money: { small: { goalAmount: 50000 }, large: { goalAmount: 500000 } },
+    goalMode: 'open', participationRate: 0.5, maxShare: 0, createdAt: '2026-11-25T10:30:00Z',
+  },
+  {
+    id: '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c03', title: 'Team food drive',
+    description: 'Bring long-life food to the collection box in the lobby: pasta, rice, canned beans, oil. Your group collects together.',
+    instructions: 'Take a photo of the food you put in the box and upload it. Every member of your group has to do it once a week for the group to complete the week.',
+    campaignDescription: 'Warm Meals turns the food into meals for families in need, and the company adds money for every week a group completes.\nLorem ipsum dolor sit amet, consectetur adipiscing elit.',
+    completionMethod: 'photo', questions: [], frequency: 'weekly', donationKind: 'perCompletion', points: 50,
+    startsAt: '2026-12-01', endsAt: '2027-01-15', organizationId: ORGANIZATIONS[1].id,
+    isGroupChallenge: true, groupSize: 5, groupForming: 'random', cancelled: false,
+    money: { small: { amountPerCompletion: 2000 }, large: { amountPerCompletion: 2000 } },
+    goalMode: null, participationRate: 0, maxShare: 0, createdAt: '2026-11-20T08:05:00Z',
+  },
+  {
+    id: '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c04', title: 'Plastic-free week',
+    description: 'Spend one week without single-use plastic: no plastic bottles, bags, cups, or cutlery.',
+    instructions: 'At the end of the week, answer two questions about how it went. You can complete this challenge once.',
+    campaignDescription: 'When we reach the goal, the company donates to Clean Rivers for the autumn river clean-up.',
+    completionMethod: 'survey',
+    questions: [
+      { id: 'q1', type: 'singleChoice', text: 'Did you avoid single-use plastic for the whole week?', options: ['Yes', 'Mostly', 'Not really'] },
+      { id: 'q2', type: 'text', text: 'Which plastic item was the hardest to give up?', options: null },
+    ],
+    frequency: 'once', donationKind: 'goal', points: 30,
+    startsAt: '2026-10-01', endsAt: '2026-10-31', organizationId: ORGANIZATIONS[3].id,
+    isGroupChallenge: false, groupSize: null, groupForming: null, cancelled: false,
+    money: { small: { goalAmount: 30000 }, large: { goalAmount: 300000 } },
+    goalMode: 'reached', participationRate: 0.65, maxShare: 0, createdAt: '2026-09-22T12:00:00Z',
+  },
+  {
+    id: '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c05', title: 'Blanket collection',
+    description: 'Bring an old blanket or towel for the dogs and cats of Happy Paws Shelter before winter.',
+    instructions: 'Take a photo of the blanket in the collection box and upload it. You can complete this challenge once.',
+    campaignDescription: 'For every blanket, the company adds money for food and vet care at the shelter.',
+    completionMethod: 'photo', questions: [], frequency: 'once', donationKind: 'perCompletion', points: 15,
+    startsAt: '2026-11-01', endsAt: '2026-11-30', organizationId: ORGANIZATIONS[2].id,
+    isGroupChallenge: false, groupSize: null, groupForming: null, cancelled: false,
+    money: { small: { amountPerCompletion: 500 }, large: { amountPerCompletion: 500 } },
+    goalMode: null, participationRate: 0.55, maxShare: 0, createdAt: '2026-10-20T14:45:00Z',
+  },
+  {
+    id: '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c06', title: 'Walk to lunch',
+    description: 'Walk to lunch instead of driving. A short walk in the middle of the day is good for you and for the air in town.',
+    instructions: 'Take a photo on your way to lunch and upload it. You can complete this challenge once a day.',
+    campaignDescription: 'If we reach the goal, the company donates to Green Future.',
+    completionMethod: 'photo', questions: [], frequency: 'daily', donationKind: 'goal', points: 5,
+    startsAt: '2026-09-01', endsAt: '2026-09-30', organizationId: ORGANIZATIONS[0].id,
+    isGroupChallenge: false, groupSize: null, groupForming: null, cancelled: false,
+    money: { small: { goalAmount: 40000 }, large: { goalAmount: 400000 } },
+    goalMode: 'notReached', participationRate: 0.5, maxShare: 0.35, createdAt: '2026-08-25T07:50:00Z',
+  },
+  {
+    id: '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c07', title: 'New Year volunteering day',
+    description: 'Spend one working day volunteering at Warm Meals: cooking, packing, or delivering meals.',
+    instructions: 'Choose a day in January, volunteer, and upload a photo from the kitchen or the delivery van.',
+    campaignDescription: 'For every volunteering day, the company adds money for ingredients. Lorem ipsum dolor sit amet.',
+    completionMethod: 'photo', questions: [], frequency: 'once', donationKind: 'perCompletion', points: 40,
+    startsAt: '2027-01-05', endsAt: '2027-01-31', organizationId: ORGANIZATIONS[1].id,
+    isGroupChallenge: false, groupSize: null, groupForming: null, cancelled: false,
+    money: { small: { amountPerCompletion: 1000, budget: 20000 }, large: { amountPerCompletion: 1000, budget: 300000 } },
+    goalMode: null, participationRate: 0, maxShare: 0, createdAt: '2026-12-10T11:20:00Z',
+  },
+  {
+    id: '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c08', title: 'Charity run',
+    description: 'Run 5 km in the city park together with colleagues.',
+    instructions: 'Upload a photo with your start number after the run.',
+    campaignDescription: 'Cancelled because the city park was closed for repairs.',
+    completionMethod: 'photo', questions: [], frequency: 'once', donationKind: 'perCompletion', points: 20,
+    startsAt: '2026-11-15', endsAt: '2026-11-15', organizationId: ORGANIZATIONS[2].id,
+    isGroupChallenge: false, groupSize: null, groupForming: null, cancelled: true,
+    money: { small: { amountPerCompletion: 200, budget: 10000 }, large: { amountPerCompletion: 200, budget: 100000 } },
+    goalMode: null, participationRate: 0, maxShare: 0, createdAt: '2026-10-05T09:00:00Z',
+  },
+];
+
+/* What the two employee viewers did, as days before TODAY or as dates.
+   The rest of the completions are made up by buildScenario(). */
+const VIEWER_COMPLETIONS = {
+  'employee': {
+    '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c01': [1, 2, 3, 6, 7, 8, 9, 10, 13, 14, 16, 20],
+    '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c02': [],
+    '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c04': ['2026-10-09'],
+    '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c05': ['2026-11-12'],
+    '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c06': ['2026-09-02', '2026-09-03', '2026-09-07', '2026-09-10', '2026-09-14', '2026-09-17', '2026-09-22', '2026-09-28'],
+  },
+  'employee-department': {
+    '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c01': [0, 1, 2, 3, 4, 7, 8, 9, 10, 11, 14, 15, 16, 17, 21, 22, 23, 24],
+    '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c02': [3],
+    '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c04': ['2026-10-30'],
+    '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c05': [],
+    '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c06': ['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04', '2026-09-08', '2026-09-09', '2026-09-11', '2026-09-15', '2026-09-16', '2026-09-18', '2026-09-21', '2026-09-23', '2026-09-25', '2026-09-29'],
+  },
+};
+/* The groups of the viewers in the group challenge: group 1 holds John Doe
+   and the first four named colleagues, group 2 Jane Smith and the next four.
+   completions: weeks the group completed. currentRound: who already did
+   their part this week. */
+const VIEWER_GROUPS = [
+  { members: ['John Doe', 'Luka Kovač', 'Maja Horvat', 'Nina Zupan', 'Peter Krajnc'], completions: 2, currentRound: ['Luka Kovač', 'Maja Horvat', 'Nina Zupan'] },
+  { members: ['Jane Smith', 'Sara Vidmar', 'Tom Bizjak', 'Eva Kos', 'Marko Golob'], completions: 2, currentRound: ['Jane Smith', 'Sara Vidmar', 'Tom Bizjak', 'Eva Kos'] },
+];
+
+/* Feedback on challenges. Shown without names. */
+const FEEDBACK_SEEDS = {
+  '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c01': [
+    { rating: 5, text: 'Great idea, it got me back on my bike. A covered bike rack would help a lot.', daysAgo: 2 },
+    { rating: 4, text: 'Taking a photo every day is a bit much. Maybe a QR code at the bike rack?', daysAgo: 5 },
+    { rating: 5, text: 'Love the extra day off as a bonus!', daysAgo: 9 },
+    { rating: 3, text: 'Hard to join when it rains for a week. Lorem ipsum dolor sit amet.', daysAgo: 14 },
+  ],
+  '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c04': [
+    { rating: 4, text: 'Harder than expected, but I learned a lot about how much plastic we use.', daysAgo: 47 },
+    { rating: 5, text: 'Please do this again in spring. The canteen could offer real cutlery every day.', daysAgo: 48 },
+    { rating: 3, text: 'The questions at the end were too short to say anything useful.', daysAgo: 50 },
+    { rating: 4, text: 'Nice to see the whole office talking about it.', daysAgo: 52 },
+    { rating: 2, text: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, it was too long for me.', daysAgo: 55 },
+  ],
+  '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c05': [
+    { rating: 5, text: 'Easy to join, and it felt good to clear out the cupboard.', daysAgo: 18 },
+    { rating: 4, text: 'The collection box was full by the second week. A bigger box, please.', daysAgo: 22 },
+    { rating: 5, text: 'It would be nice to see photos of the animals with the blankets.', daysAgo: 25 },
+  ],
+  '5d3a1b2c-4e5f-4a6b-8c7d-9e0f1a2b3c06': [
+    { rating: 3, text: 'Good idea, but there are not many places to eat within walking distance.', daysAgo: 78 },
+    { rating: 2, text: 'The goal was too high for September, many people were on holiday.', daysAgo: 80 },
+    { rating: 4, text: 'I walked more than ever. Lorem ipsum dolor sit amet.', daysAgo: 84 },
+  ],
+};
+
+/* ----- Builder: seeds -> API-shaped data ---------------------------------- */
+const DAY_MS = 86400000;
+function dayNumber(iso) { return Math.floor(Date.parse(iso.slice(0, 10) + 'T00:00:00Z') / DAY_MS); }
+function isoDay(day) { return new Date(day * DAY_MS).toISOString().slice(0, 10); }
+const TODAY_DAY = dayNumber(TODAY);
+
+function mulberry32(seed) {
+  let a = seed;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function shuffleInPlace(list, rng) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+function makeUuid(rng) {
+  const hex = Array.from({ length: 32 }, () => Math.floor(rng() * 16).toString(16));
+  hex[12] = '4';
+  hex[16] = (8 + Math.floor(rng() * 4)).toString(16);
+  const s = hex.join('');
+  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`;
+}
+function niceCeil(x) { const step = x < 60 ? 5 : x < 600 ? 10 : x < 6000 ? 50 : 100; return Math.max(step, Math.ceil(x / step) * step); }
+function niceFloor(x) { const step = x < 60 ? 5 : x < 600 ? 10 : x < 6000 ? 50 : 100; return Math.max(step, Math.floor(x / step) * step); }
+function niceCeilCents(cents) { const euros = cents / 100; const step = euros < 1000 ? 50 : euros < 10000 ? 500 : 1000; return Math.ceil(euros / step) * step * 100; }
+function money(cents) { return cents === null || cents === undefined ? null : { amount: Math.round(cents), currency: 'EUR' }; }
+function timestamp(day, rng) {
+  const h = 7 + Math.floor(rng() * 11);
+  const m = Math.floor(rng() * 60);
+  return `${isoDay(day)}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`;
+}
+function emailFor(name, domain) {
+  return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, '').trim().replace(/\s+/g, '.') + '@' + domain;
+}
+function list(items) { return { items, nextCursor: null }; }
+function sum(values) { return values.reduce((a, b) => a + b, 0); }
+
+function buildScenario(scenarioId) {
+  const seed = SCENARIO_SEEDS[scenarioId];
+  const rng = mulberry32(seed.randomSeed);
+  const uuid = () => makeUuid(rng);
+  const hasDepartments = seed.departments.length > 0;
+
+  /* Departments and members ---------------------------------------------- */
+  const departments = seed.departments.map(d => ({ id: uuid(), name: d.name, memberCount: d.size, statsHidden: d.size < 5 }));
+  const departmentByName = Object.fromEntries(departments.map(d => [d.name, d]));
+  const slots = [];
+  departments.forEach(d => { for (let i = 0; i < d.memberCount; i++) slots.push(d.id); });
+  while (slots.length < seed.employeeCount) slots.push(null);
+  const takeSlot = (departmentId) => { const i = slots.indexOf(departmentId); return slots.splice(i, 1)[0]; };
+
+  const reserved = new Set([VIEWER_PEOPLE.employee.name, VIEWER_PEOPLE['employee-department'].name, VIEWER_PEOPLE.admin.name, ...NAMED_COLLEAGUES.map(c => c.name)]);
+  const people = [
+    { ...VIEWER_PEOPLE.employee, departmentId: takeSlot(null) },
+    { ...VIEWER_PEOPLE['employee-department'], departmentId: hasDepartments ? takeSlot(departmentByName.Development.id) : takeSlot(null) },
+  ];
+  shuffleInPlace(slots, rng);
+  NAMED_COLLEAGUES.forEach(c => people.push({ ...c, departmentId: slots.pop() }));
+  const visibilityPool = ['nobody', 'nobody', 'nobody', 'nobody', 'admin', 'admin', 'employees', 'employees', 'both', 'both', 'both'];
+  const usedNames = new Set(reserved);
+  while (people.length < seed.employeeCount) {
+    let name;
+    do { name = FIRST_NAMES[Math.floor(rng() * FIRST_NAMES.length)] + ' ' + LAST_NAMES[Math.floor(rng() * LAST_NAMES.length)]; } while (usedNames.has(name));
+    usedNames.add(name);
+    people.push({ name, resultsVisibility: visibilityPool[Math.floor(rng() * visibilityPool.length)], departmentId: slots.pop() });
+  }
+  const members = people.map(p => ({
+    id: uuid(),
+    name: p.name,
+    email: emailFor(p.name, seed.company.domain),
+    role: 'employee',
+    departmentId: p.departmentId ?? null,
+    resultsVisibility: p.resultsVisibility,
+    joinedAt: timestamp(dayNumber('2026-01-12') + Math.floor(rng() * 200), rng),
+  }));
+  const memberByName = Object.fromEntries(members.map(m => [m.name, m]));
+  const departmentById = Object.fromEntries(departments.map(d => [d.id, d]));
+  const viewerMembers = {
+    'employee': memberByName[VIEWER_PEOPLE.employee.name],
+    'employee-department': hasDepartments ? memberByName[VIEWER_PEOPLE['employee-department'].name] : null,
+  };
+
+  /* Challenges and completions ------------------------------------------- */
+  const records = []; // { memberId, challengeId, day, points, value }
+  const groupsByChallenge = {};
+  const challenges = CHALLENGE_SEEDS.map(cs => {
+    const m = cs.money[seed.size];
+    const start = dayNumber(cs.startsAt);
+    const end = dayNumber(cs.endsAt);
+    const status = cs.cancelled ? 'cancelled' : start > TODAY_DAY ? 'scheduled' : end < TODAY_DAY ? 'ended' : 'active';
+    const lastDay = Math.min(end, TODAY_DAY);
+    const elapsed = [];
+    for (let d = start; d <= lastDay; d++) elapsed.push(d);
+    const chRecords = [];
+
+    if ((status === 'active' || status === 'ended') && !cs.isGroupChallenge) {
+      members.forEach(member => {
+        const viewerKey = Object.keys(viewerMembers).find(k => viewerMembers[k] && viewerMembers[k].id === member.id);
+        let days;
+        if (viewerKey && VIEWER_COMPLETIONS[viewerKey][cs.id]) {
+          days = VIEWER_COMPLETIONS[viewerKey][cs.id].map(v => typeof v === 'number' ? TODAY_DAY - v : dayNumber(v));
+        } else if (rng() < cs.participationRate) {
+          const count = cs.frequency === 'once' ? 1 : 1 + Math.floor(Math.pow(rng(), 1.4) * elapsed.length * cs.maxShare);
+          days = shuffleInPlace(elapsed.slice(), rng).slice(0, count);
+        } else {
+          days = [];
+        }
+        days.forEach(day => chRecords.push({ memberId: member.id, challengeId: cs.id, day }));
+      });
+    }
+
+    let groups = null;
+    if (cs.isGroupChallenge && status !== 'scheduled' && status !== 'cancelled') {
+      const ordered = [...VIEWER_GROUPS[0].members, ...VIEWER_GROUPS[1].members].map(n => memberByName[n]);
+      const rest = shuffleInPlace(members.filter(mb => !ordered.includes(mb)), rng);
+      const all = [...ordered, ...rest];
+      const fullWeeks = Math.floor((TODAY_DAY - start + 1) / 7);
+      groups = [];
+      for (let i = 0; i < all.length; i += cs.groupSize) {
+        const groupMembers = all.slice(i, i + cs.groupSize);
+        const index = i / cs.groupSize;
+        const fixed = VIEWER_GROUPS[index];
+        const r = rng();
+        const completions = fixed ? fixed.completions : (r < 0.35 ? Math.min(2, fullWeeks) : r < 0.8 ? Math.min(1, fullWeeks) : 0);
+        const currentRound = fixed
+          ? fixed.currentRound.map(n => memberByName[n].id)
+          : shuffleInPlace(groupMembers.map(mb => mb.id), rng).slice(0, Math.floor(rng() * cs.groupSize));
+        let lastDay = null;
+        for (let w = 0; w < completions; w++) {
+          const groupDay = start + 7 * w + 2 + Math.floor(rng() * 5);
+          lastDay = groupDay;
+          groupMembers.forEach(mb => chRecords.push({ memberId: mb.id, challengeId: cs.id, day: groupDay - Math.floor(rng() * 2) }));
+        }
+        groups.push({
+          id: uuid(), name: 'Group ' + (index + 1), memberIds: groupMembers.map(mb => mb.id), completions,
+          points: completions * cs.points,
+          lastCompletedAt: lastDay === null ? null : timestamp(lastDay, rng),
+          currentRound: { completedMemberIds: currentRound },
+        });
+      }
+      groupsByChallenge[cs.id] = list(groups);
+    }
+
+    const groupCompletions = groups ? sum(groups.map(g => g.completions)) : 0;
+    const completions = cs.isGroupChallenge ? groupCompletions : chRecords.length;
+    const participants = new Set(chRecords.map(r => r.memberId)).size;
+
+    let goal = null, goalAmount = null, amountPerCompletion = null, budget = null;
+    if (cs.donationKind === 'goal') {
+      goalAmount = m.goalAmount;
+      goal = cs.goalMode === 'reached' ? niceFloor(completions * 0.85) : niceCeil(Math.max(completions, 1) * (cs.goalMode === 'open' ? 1.45 : 1.35));
+    } else {
+      amountPerCompletion = m.amountPerCompletion;
+      if (m.budget) budget = m.budget;
+      else {
+        const totalDays = end - start + 1;
+        const projected = status === 'active' ? completions * totalDays / Math.max(1, elapsed.length) : completions;
+        budget = niceCeilCents(projected * amountPerCompletion * 1.25);
+      }
+    }
+    const goalReached = cs.donationKind === 'goal' && completions >= goal;
+    const pledged = cs.donationKind === 'goal' ? (goalReached ? goalAmount : 0) : Math.min(budget, completions * amountPerCompletion);
+    const memberPoints = cs.isGroupChallenge ? cs.points / cs.groupSize : cs.points;
+    const memberValue = cs.donationKind === 'goal'
+      ? goalAmount / Math.max(completions, goal)
+      : cs.isGroupChallenge ? amountPerCompletion / cs.groupSize : amountPerCompletion;
+    const paid = status === 'ended' && (cs.donationKind === 'perCompletion' || goalReached) && pledged > 0;
+    chRecords.forEach(r => { r.points = memberPoints; r.value = memberValue; r.paid = paid; records.push(r); });
+
+    return {
+      id: cs.id, title: cs.title, description: cs.description, instructions: cs.instructions,
+      campaignDescription: cs.campaignDescription, completionMethod: cs.completionMethod,
+      questions: cs.questions, frequency: cs.frequency, donationKind: cs.donationKind,
+      goal, goalAmount: money(goalAmount), amountPerCompletion: money(amountPerCompletion), budget: money(budget),
+      points: cs.points, startsAt: cs.startsAt + 'T00:00:00Z', endsAt: cs.endsAt + 'T23:59:59Z',
+      organizationId: cs.organizationId, isGroupChallenge: cs.isGroupChallenge, groupSize: cs.groupSize,
+      groupForming: cs.groupForming, status, createdAt: cs.createdAt,
+      progress: {
+        completions, participants,
+        goalReached: cs.donationKind === 'goal' ? goalReached : null,
+        percent: Math.min(100, Math.round(cs.donationKind === 'goal' ? completions / goal * 100 : pledged / budget * 100)),
+        pledged: money(pledged),
+        budgetUsed: cs.donationKind === 'perCompletion' ? money(pledged) : null,
+        valuePerMemberCompletion: money(memberValue),
+        pointsPerMemberCompletion: memberPoints,
+        donationStatus: paid ? 'paid' : status === 'active' && cs.donationKind === 'perCompletion' && pledged > 0 ? 'pending' : status === 'active' ? 'open' : 'none',
+      },
+    };
+  });
+  const challengeById = Object.fromEntries(challenges.map(c => [c.id, c]));
+
+  /* Totals per member ------------------------------------------------------ */
+  const stats = {};
+  members.forEach(mb => { stats[mb.id] = { points: 0, completions: 0, contributed: 0, donated: 0, byChallenge: {} }; });
+  records.forEach(r => {
+    const s = stats[r.memberId];
+    s.points += r.points; s.completions += 1; s.contributed += r.value; if (r.paid) s.donated += r.value;
+    const c = s.byChallenge[r.challengeId] || (s.byChallenge[r.challengeId] = { completions: 0, points: 0, contributed: 0, donated: 0, lastDay: -Infinity });
+    c.completions += 1; c.points += r.points; c.contributed += r.value; if (r.paid) c.donated += r.value; c.lastDay = Math.max(c.lastDay, r.day);
+  });
+  const departmentNameOf = mb => mb.departmentId ? departmentById[mb.departmentId].name : null;
+  const nameForEmployees = mb => (mb.resultsVisibility === 'employees' || mb.resultsVisibility === 'both') ? mb.name : null;
+  const visibleToAdmin = mb => mb.resultsVisibility === 'admin' || mb.resultsVisibility === 'both';
+  const rankList = (rows, key) => {
+    rows.sort((a, b) => b[key] - a[key] || (a.tieBreak || '').localeCompare(b.tieBreak || ''));
+    return rows.map((row, i) => { const { tieBreak, ...rest } = row; return { rank: i + 1, ...rest }; });
+  };
+  const personRow = (mb, points) => ({ memberId: mb.id, name: nameForEmployees(mb), departmentName: departmentNameOf(mb), points: Math.round(points), tieBreak: mb.id }); // ties by id: an order by name would give away hidden names
+
+  /* Leaderboards (seen by employees: names only of those who show them) --- */
+  const leaderboards = {
+    company: list(rankList(members.map(mb => personRow(mb, stats[mb.id].points)), 'points')),
+    departments: list([
+      ...rankList(departments.filter(d => !d.statsHidden).map(d => ({
+        departmentId: d.id, name: d.name, memberCount: d.memberCount, statsHidden: false,
+        points: Math.round(sum(members.filter(mb => mb.departmentId === d.id).map(mb => stats[mb.id].points))), tieBreak: d.name,
+      })), 'points'),
+      ...departments.filter(d => d.statsHidden).map(d => ({ rank: null, departmentId: d.id, name: d.name, memberCount: d.memberCount, statsHidden: true, points: null })),
+    ]),
+    byDepartment: Object.fromEntries(departments.map(d => [d.id, d.statsHidden ? null : list(rankList(members.filter(mb => mb.departmentId === d.id).map(mb => personRow(mb, stats[mb.id].points)), 'points'))])),
+    challenges: Object.fromEntries(challenges.filter(c => c.progress.completions > 0).map(c => {
+      const people = rankList(members.filter(mb => stats[mb.id].byChallenge[c.id]).map(mb => personRow(mb, stats[mb.id].byChallenge[c.id].points)), 'points');
+      const byDept = [
+        ...rankList(departments.filter(d => !d.statsHidden).map(d => ({
+          departmentId: d.id, name: d.name, memberCount: d.memberCount, statsHidden: false,
+          points: Math.round(sum(members.filter(mb => mb.departmentId === d.id && stats[mb.id].byChallenge[c.id]).map(mb => stats[mb.id].byChallenge[c.id].points))), tieBreak: d.name,
+        })), 'points'),
+        ...departments.filter(d => d.statsHidden).map(d => ({ rank: null, departmentId: d.id, name: d.name, memberCount: d.memberCount, statsHidden: true, points: null })),
+      ];
+      const groups = groupsByChallenge[c.id]
+        ? groupsByChallenge[c.id].items.slice()
+            .sort((a, b) => b.points - a.points || (a.lastCompletedAt || '9').localeCompare(b.lastCompletedAt || '9') || a.name.localeCompare(b.name, 'en', { numeric: true }))
+            .map((g, i) => ({ rank: i + 1, groupId: g.id, name: g.name, completions: g.completions, points: g.points, lastCompletedAt: g.lastCompletedAt }))
+        : null;
+      return [c.id, { people: list(people), departments: list(byDept), groups: groups ? list(groups) : null }];
+    })),
+  };
+
+  /* Impact per viewer, scope, and period ---------------------------------- */
+  const PERIOD_DAYS = { week: 7, month: 30, '6months': 182, year: 365, total: Infinity };
+  const impactOf = (memberIds) => Object.fromEntries(Object.entries(PERIOD_DAYS).map(([period, days]) => {
+    const inSet = records.filter(r => memberIds.has(r.memberId) && TODAY_DAY - r.day < days);
+    return [period, {
+      completions: inSet.length,
+      participants: new Set(inSet.map(r => r.memberId)).size,
+      challenges: new Set(inSet.map(r => r.challengeId)).size,
+      points: Math.round(sum(inSet.map(r => r.points))),
+      contributed: money(sum(inSet.map(r => r.value))),
+      donated: money(sum(inSet.filter(r => r.paid).map(r => r.value))),
+    }];
+  }));
+  const companyImpact = impactOf(new Set(members.map(mb => mb.id)));
+  const impact = {};
+  const participations = {};
+  Object.entries(viewerMembers).forEach(([role, mb]) => {
+    if (!mb) return;
+    const dept = mb.departmentId ? departmentById[mb.departmentId] : null;
+    impact[role] = {
+      me: impactOf(new Set([mb.id])),
+      /* The challenges I completed, per period (US-05). */
+      myChallenges: Object.fromEntries(Object.entries(PERIOD_DAYS).map(([period, days]) => {
+        const mine = records.filter(r => r.memberId === mb.id && TODAY_DAY - r.day < days);
+        return [period, list(challenges.filter(c => mine.some(r => r.challengeId === c.id)).map(c => {
+          const rs = mine.filter(r => r.challengeId === c.id);
+          return {
+            challengeId: c.id, completions: rs.length, points: Math.round(sum(rs.map(r => r.points))),
+            contributed: money(sum(rs.map(r => r.value))), donated: money(sum(rs.filter(r => r.paid).map(r => r.value))),
+          };
+        }))];
+      })),
+      department: dept ? (dept.statsHidden ? { statsHidden: true } : impactOf(new Set(members.filter(x => x.departmentId === dept.id).map(x => x.id)))) : null,
+      company: companyImpact,
+    };
+    participations[role] = list(challenges.map(c => {
+      const own = stats[mb.id].byChallenge[c.id];
+      const group = groupsByChallenge[c.id] ? groupsByChallenge[c.id].items.find(g => g.memberIds.includes(mb.id)) : null;
+      const lastDay = own ? own.lastDay : null;
+      let canCompleteNow = c.status === 'active';
+      if (canCompleteNow) {
+        if (c.isGroupChallenge) canCompleteNow = !group.currentRound.completedMemberIds.includes(mb.id);
+        else if (c.frequency === 'once') canCompleteNow = !own;
+        else if (c.frequency === 'daily') canCompleteNow = lastDay !== TODAY_DAY;
+        else if (c.frequency === 'weekly') canCompleteNow = !own || TODAY_DAY - lastDay >= 7;
+      }
+      return {
+        challengeId: c.id,
+        completions: own ? own.completions : 0,
+        points: own ? Math.round(own.points) : 0,
+        contributed: money(own ? own.contributed : 0),
+        donated: money(own ? own.donated : 0),
+        lastCompletedAt: own ? timestamp(lastDay, rng) : null,
+        groupId: group ? group.id : null,
+        canCompleteNow,
+      };
+    }));
+  });
+
+  /* Results for the corporate admin --------------------------------------- */
+  const resultsOf = (filterRecord) => {
+    const inSet = records.filter(filterRecord);
+    return {
+      participants: new Set(inSet.map(r => r.memberId)).size,
+      completions: inSet.length,
+      contributed: money(sum(inSet.map(r => r.value))),
+      donated: money(sum(inSet.filter(r => r.paid).map(r => r.value))),
+    };
+  };
+  const memberById = Object.fromEntries(members.map(mb => [mb.id, mb]));
+  const namedRows = (challengeId) => members.filter(visibleToAdmin).map(mb => {
+    const s = challengeId ? stats[mb.id].byChallenge[challengeId] : stats[mb.id];
+    if (!s || s.completions === 0) return null;
+    return { memberId: mb.id, name: mb.name, departmentName: departmentNameOf(mb), completions: s.completions, points: Math.round(s.points), contributed: money(s.contributed) };
+  }).filter(Boolean).sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+  const departmentRows = (challengeId) => departments.map(d => d.statsHidden
+    ? { departmentId: d.id, name: d.name, memberCount: d.memberCount, statsHidden: true, participants: null, completions: null, contributed: null, donated: null }
+    : { departmentId: d.id, name: d.name, memberCount: d.memberCount, statsHidden: false, ...resultsOf(r => memberById[r.memberId].departmentId === d.id && (!challengeId || r.challengeId === challengeId)) });
+  const adminResults = {
+    company: resultsOf(() => true),
+    departments: list(departmentRows(null)),
+    namedEmployees: list(namedRows(null)),
+    challenges: Object.fromEntries(challenges.map(c => [c.id, {
+      ...resultsOf(r => r.challengeId === c.id),
+      departments: list(departmentRows(c.id)),
+      namedEmployees: list(namedRows(c.id)),
+    }])),
+  };
+
+  /* Donations, feedback, invite links, calendar --------------------------- */
+  const donations = list(challenges
+    .filter(c => c.progress.donationStatus === 'paid' || c.progress.donationStatus === 'pending')
+    .map(c => ({
+      id: uuid(), challengeId: c.id, organizationId: c.organizationId, amount: c.progress.pledged,
+      status: c.progress.donationStatus === 'paid' ? 'paidOut' : 'pending',
+      paidOutAt: c.progress.donationStatus === 'paid' ? isoDay(dayNumber(c.endsAt) + 6) + 'T10:00:00Z' : null,
+    }))
+    .sort((a, b) => (b.paidOutAt || '9').localeCompare(a.paidOutAt || '9')));
+  const feedback = list(Object.entries(FEEDBACK_SEEDS).flatMap(([challengeId, items]) => items
+    .filter((_, i) => seed.size === 'large' || i < 4)
+    .map(f => ({ id: uuid(), challengeId, rating: f.rating, text: f.text, createdAt: timestamp(TODAY_DAY - f.daysAgo, rng) }))));
+  const prefix = seed.company.inviteCode.split('-')[0];
+  const inviteLinks = list([
+    { code: seed.company.inviteCode, createdDaysAgo: 2, expiresInDays: 5, maxUses: seed.size === 'small' ? 25 : 350, uses: seed.size === 'small' ? 17 : 286, status: 'active' },
+    { code: prefix + '-M4RT', createdDaysAgo: 21, expiresInDays: 9, maxUses: 5, uses: 1, status: 'revoked' },
+    { code: prefix + '-X91Q', createdDaysAgo: 60, expiresInDays: -53, maxUses: seed.size === 'small' ? 10 : 100, uses: seed.size === 'small' ? 10 : 100, status: 'expired' },
+  ].map(l => ({
+    id: uuid(), code: l.code, url: 'https://mi.example.com/join/' + l.code,
+    createdAt: timestamp(TODAY_DAY - l.createdDaysAgo, rng), expiresAt: isoDay(TODAY_DAY + l.expiresInDays) + 'T23:59:59Z',
+    maxUses: l.maxUses, uses: l.uses, status: l.status,
+  })));
+  const calendar = {
+    provider: 'Google Calendar',
+    name: seed.company.name + ' challenges',
+    shareUrl: 'https://calendar.google.com/calendar/embed?src=' + prefix.toLowerCase() + '.challenges%40group.calendar.google.com',
+    autoSync: true,
+    lastSyncedAt: TODAY + 'T08:15:00Z',
+  };
+
+  return {
+    scenario: { id: scenarioId, label: seed.label },
+    company: { id: seed.company.id, name: seed.company.name, employeeCount: seed.employeeCount, hasDepartments },
+    viewers: {
+      'employee': { ...viewerMembers.employee, companyName: seed.company.name, departmentName: null },
+      'employee-department': viewerMembers['employee-department'] ? { ...viewerMembers['employee-department'], companyName: seed.company.name, departmentName: departmentNameOf(viewerMembers['employee-department']) } : null,
+      'admin': { ...VIEWER_PEOPLE.admin, email: emailFor(VIEWER_PEOPLE.admin.name, seed.company.domain), companyName: seed.company.name },
+    },
+    organizations: list(ORGANIZATIONS),
+    departments: list(departments),
+    members: list(members.slice().sort((a, b) => a.name.localeCompare(b.name))),
+    challenges: list(challenges),
+    groups: groupsByChallenge,
+    participations,
+    impact,
+    leaderboards,
+    adminResults,
+    donations,
+    feedback,
+    inviteLinks,
+    calendar,
+  };
+}
+
+const DATA = Object.fromEntries(Object.keys(SCENARIO_SEEDS).map(id => [id, buildScenario(id)]));
+
+/* =============================================================================
+   SHARED PARTS
+   Helpers and components. Each component is a function that takes its data
+   (the future React props) and returns markup.
+   ========================================================================== */
+
+/* ----- Formatting helpers ------------------------------------------------- */
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function formatMoney(m) {
+  if (!m) return '–';
+  const cents = Math.round(m.amount);
+  const hasCents = cents % 100 !== 0;
+  return '€' + (cents / 100).toLocaleString('en-GB', { minimumFractionDigits: hasCents ? 2 : 0, maximumFractionDigits: 2 });
+}
+function formatNumber(n) { return Math.round(n).toLocaleString('en-GB'); }
+function formatDate(iso) { return new Date(iso.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); }
+function formatShortDate(iso) { return new Date(iso.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); }
+function formatDateRange(a, b) { return a.slice(0, 4) === b.slice(0, 4) ? `${formatShortDate(a)} – ${formatDate(b)}` : `${formatDate(a)} – ${formatDate(b)}`; }
+function initials(name) { return name.split(' ').map(p => p[0]).join('').slice(0, 2).toUpperCase(); }
+/* Ends a sentence with a full stop, unless it already ends with one ("Acme d.o.o."). */
+function sentence(text) { return /[.!?]$/.test(text) ? text : text + '.'; }
+function plural(n, one, many) { return `${formatNumber(n)} ${n === 1 ? one : many}`; }
+
+const FREQUENCY_LABELS = { once: 'Once', daily: 'Once a day', weekly: 'Once a week', unlimited: 'No limit' };
+const STATUS_LABELS = { active: 'Active', scheduled: 'Scheduled', ended: 'Ended', cancelled: 'Cancelled' };
+const STATUS_TONES = { active: 'success', scheduled: 'info', ended: '', cancelled: 'danger' };
+const VISIBILITY_OPTIONS = [
+  { value: 'nobody', title: 'Nobody', text: 'Your corporate admin and your colleagues see only totals. Your name never appears next to your results.' },
+  { value: 'admin', title: 'My corporate admin', text: 'Your corporate admin sees your name and results, for example to give prizes.' },
+  { value: 'employees', title: 'Other employees', text: 'Your name appears on the leaderboards that your colleagues see.' },
+  { value: 'both', title: 'My corporate admin and other employees', text: 'Both of the above.' },
+];
+const VISIBILITY_SHORT = { nobody: 'Nobody', admin: 'Your corporate admin', employees: 'Other employees', both: 'Your corporate admin and other employees' };
+const PERIODS = [
+  { value: 'week', label: 'Last week' }, { value: 'month', label: 'Last month' }, { value: '6months', label: 'Last 6 months' },
+  { value: 'year', label: 'Last year' }, { value: 'total', label: 'Total' },
+];
+const EVENT_COLORS = ['var(--color-chart-1)', 'var(--color-chart-2)', 'var(--color-chart-3)', 'var(--color-chart-4)', '#c0587e', '#5a8f3a', '#7a7f2a', '#4b6584'];
+
+/* Lookups in the data set of the chosen scenario. */
+function findChallenge(data, id) { return data.challenges.items.find(c => c.id === id) || null; }
+function findOrganization(data, id) { return data.organizations.items.find(o => o.id === id) || null; }
+function findMember(data, id) { return data.members.items.find(m => m.id === id) || null; }
+function findParticipation(data, role, challengeId) {
+  const p = data.participations[role];
+  return p ? p.items.find(x => x.challengeId === challengeId) || null : null;
+}
+function findGroupOf(data, challengeId, memberId) {
+  const groups = data.groups[challengeId];
+  return groups ? groups.items.find(g => g.memberIds.includes(memberId)) || null : null;
+}
+function challengeColor(data, id) { return EVENT_COLORS[data.challenges.items.findIndex(c => c.id === id) % EVENT_COLORS.length]; }
+/* How an employee's name is shown to other employees. */
+function nameForEmployees(member, viewer) {
+  if (viewer && member.id === viewer.id) return 'You';
+  return member.resultsVisibility === 'employees' || member.resultsVisibility === 'both' ? member.name : null;
+}
+
+/* ----- Icons (inline SVG) ------------------------------------------------- */
+const ICON_PATHS = {
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  share: '<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M8.2 10.8l7.6-4.1M8.2 13.2l7.6 4.1"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-3.5 3.2-5.5 6.5-5.5s6 2 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5c2.6.2 4.4 2 4.9 5"/>',
+  photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 8"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0112 7a4.3 4.3 0 017.5 2.8C19.5 15.4 12 20 12 20z"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 01-8 0V4zM8 6H4.5a3.5 3.5 0 003.7 4.4M16 6h3.5a3.5 3.5 0 01-3.7 4.4M12 13v4M8.5 20h7"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0014.5 4h-9A1.5 1.5 0 004 5.5v9A1.5 1.5 0 005.5 16H8"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  warning: '<path d="M12 4l9 16H3l9-16z"/><path d="M12 10v4M12 17v.5"/>',
+  arrowLeft: '<path d="M15 5l-7 7 7 7"/>',
+  arrowRight: '<path d="M9 5l7 7-7 7"/>',
+  google: '<path d="M21 12.2c0-.7-.1-1.3-.2-1.9H12v3.6h5.1a4.4 4.4 0 01-1.9 2.9v2.4h3.1c1.8-1.7 2.7-4.1 2.7-7z" fill="#4285F4" stroke="none"/><path d="M12 21.5c2.6 0 4.7-.9 6.3-2.3l-3.1-2.4c-.8.6-1.9 1-3.2 1-2.5 0-4.6-1.7-5.3-3.9H3.5v2.5A9.5 9.5 0 0012 21.5z" fill="#34A853" stroke="none"/><path d="M6.7 13.9a5.7 5.7 0 010-3.7V7.7H3.5a9.5 9.5 0 000 8.6l3.2-2.4z" fill="#FBBC05" stroke="none"/><path d="M12 6.3c1.4 0 2.7.5 3.7 1.4l2.7-2.7A9.5 9.5 0 003.5 7.7l3.2 2.5c.7-2.2 2.8-3.9 5.3-3.9z" fill="#EA4335" stroke="none"/>',
+};
+function Icon(name, size = 18) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name]}</svg>`;
+}
+
+/* ----- Generic components ------------------------------------------------- */
+function Logo({ link }) {
+  return `<a class="logo" href="${link}"><span class="logo__mark">Mi</span><span>Mi</span></a>`;
+}
+function Avatar({ name, small }) {
+  return `<span class="avatar${small ? ' avatar--sm' : ''}" aria-hidden="true">${esc(initials(name))}</span>`;
+}
+function Badge({ text, tone }) {
+  return `<span class="badge${tone ? ' badge--' + tone : ''}">${esc(text)}</span>`;
+}
+/* A link styled as a button (href) or a button that runs an action. */
+function Button({ label, href, action, variant, small, block, icon, attrs = '', type }) {
+  const cls = `btn${variant ? ' btn--' + variant : ''}${small ? ' btn--small' : ''}${block ? ' btn--block' : ''}`;
+  const inner = `${icon ? Icon(icon, 16) : ''}<span>${esc(label)}</span>`;
+  if (href) return `<a class="${cls}" href="${href}" ${attrs}>${inner}</a>`;
+  return `<button class="${cls}" type="${type || 'button'}"${action ? ` data-action="${action}"` : ''} ${attrs}>${inner}</button>`;
+}
+function PageHeader({ title, subtitle, actions, back }) {
+  return `<div class="page-header">
+    <div class="page-header__text">
+      ${back ? `<a class="back-link" href="${back.href}">← ${esc(back.label)}</a>` : ''}
+      <h1>${esc(title)}</h1>
+      ${subtitle ? `<p class="muted">${subtitle}</p>` : ''}
+    </div>
+    ${actions ? `<div class="page-header__actions">${actions}</div>` : ''}
+  </div>`;
+}
+function Card({ title, body, footer, tight }) {
+  return `<section class="card${tight ? ' card--tight' : ''}">${title ? `<h2>${esc(title)}</h2>` : ''}${body}${footer ? `<div class="card__footer">${footer}</div>` : ''}</section>`;
+}
+function Tabs({ items, variant }) {
+  return `<nav class="${variant === 'pills' ? 'pills' : 'tabs'}">${items.map(i => `<a href="${i.href}"${i.active ? ' class="is-active" aria-current="page"' : ''}>${esc(i.label)}</a>`).join('')}</nav>`;
+}
+function ProgressBar({ percent, done }) {
+  return `<div class="progress" role="progressbar" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><div class="progress__bar${done ? ' progress__bar--done' : ''}" style="width:${Math.max(2, Math.min(100, percent))}%"></div></div>`;
+}
+function StatTile({ label, value, hint }) {
+  return `<div class="stat"><div class="stat__label">${esc(label)}</div><div class="stat__value">${value}</div>${hint ? `<div class="stat__hint">${esc(hint)}</div>` : ''}</div>`;
+}
+function Notice({ text, tone, icon }) {
+  return `<div class="notice${tone ? ' notice--' + tone : ''}">${Icon(icon || 'info')}<div>${text}</div></div>`;
+}
+/* Shown instead of statistics about fewer than 5 employees (plan.md 1.9). */
+function HiddenStatsNotice({ name, memberCount }) {
+  return Notice({ icon: 'lock', tone: 'warning', text: `<p><strong>${esc(name)}</strong> has ${plural(memberCount, 'employee', 'employees')}. Statistics about fewer than 5 employees are not shown, so that nobody can be recognised from small numbers.</p>` });
+}
+function EmptyState({ title, text, action }) {
+  return `<div class="card" style="text-align:center"><h3>${esc(title)}</h3><p class="muted">${text}</p>${action || ''}</div>`;
+}
+function Table({ columns, rows, rowClass, rowAttrs }) {
+  return `<div class="table-wrap"><table>
+    <thead><tr>${columns.map(c => `<th${c.num ? ' class="num"' : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r, i) => `<tr${rowClass ? ` class="${rowClass(r, i)}"` : ''}${rowAttrs ? ' ' + rowAttrs(r, i) : ''}>${columns.map(c => `<td${c.num ? ' class="num"' : ''}>${c.render(r, i)}</td>`).join('')}</tr>`).join('')}</tbody>
+  </table></div>`;
+}
+function Field({ label, hint, control, id }) {
+  return `<div class="field">${label ? `<label class="field__label"${id ? ` for="${id}"` : ''}>${esc(label)}</label>` : ''}${control}${hint ? `<span class="field__hint">${hint}</span>` : ''}</div>`;
+}
+function RankCell(rank) { return rank ? `<span class="rank${rank <= 3 ? ' rank--' + rank : ''}">${rank}</span>` : '–'; }
+function PersonName(name) { return name === null ? '<span class="anonymous">Anonymous colleague</span>' : esc(name); }
+
+/* ----- Domain components -------------------------------------------------- */
+
+/* The app header with the navigation of the role. */
+function AppHeader({ role, viewer, company, path }) {
+  const isAdmin = ROLES[role].isAdmin;
+  const items = isAdmin
+    ? [
+        { label: 'Challenges', path: '/admin/challenges', match: ['/admin/challenges'] },
+        { label: 'Results', path: '/admin/results', match: ['/admin/results'] },
+        { label: 'Donations', path: '/admin/donations', match: ['/admin/donations'] },
+        { label: 'Feedback', path: '/admin/feedback', match: ['/admin/feedback'] },
+        { label: 'People', path: '/admin/members', match: ['/admin/members', '/admin/departments', '/admin/invites'] },
+        { label: 'Calendar', path: '/admin/calendar', match: ['/admin/calendar'] },
+      ]
+    : [
+        { label: 'Challenges', path: '/challenges', match: ['/challenges'] },
+        { label: 'Impact', path: '/impact', match: ['/impact'] },
+        { label: 'Leaderboards', path: '/leaderboards', match: ['/leaderboards'] },
+        { label: 'Feedback', path: '/feedback', match: ['/feedback'] },
+      ];
+  const home = isAdmin ? '/admin/challenges' : '/challenges';
+  return `<header class="app-header"><div class="app-header__inner">
+    ${Logo({ link: href(home) })}
+    <span class="app-header__company">${esc(company.name)}</span>
+    <nav class="app-nav" aria-label="Main">
+      ${items.map(i => `<a href="${href(i.path)}"${i.match.some(m => path === m || path.startsWith(m + '/')) ? ' class="is-active" aria-current="page"' : ''}>${i.label}</a>`).join('')}
+    </nav>
+    <details class="user-menu">
+      <summary>${Avatar({ name: viewer.name })}<span class="user-menu__name">${esc(viewer.name)}</span></summary>
+      <div class="user-menu__panel">
+        <div class="user-menu__meta"><strong>${esc(viewer.name)}</strong><br><span class="muted">${isAdmin ? 'Corporate admin' : 'Employee'} · ${esc(company.name)}</span>${viewer.departmentName ? `<br><span class="muted">${esc(viewer.departmentName)}</span>` : ''}</div>
+        ${isAdmin ? '' : `<a href="${href('/settings')}">Settings</a>`}
+        <a href="${href('/sign-in')}">Sign out</a>
+      </div>
+    </details>
+  </div></header>`;
+}
+
+/* Progress of a challenge: goal or budget, with what it means in money. */
+function ChallengeProgress({ challenge, organization }) {
+  const p = challenge.progress;
+  const unit = challenge.isGroupChallenge ? ['group completion', 'group completions'] : ['completion', 'completions'];
+  if (challenge.status === 'scheduled' || challenge.status === 'cancelled') {
+    const text = challenge.status === 'cancelled' ? 'Cancelled. Nothing was donated.' : `Starts on ${formatDate(challenge.startsAt)}.`;
+    const money = challenge.donationKind === 'goal'
+      ? `${formatMoney(challenge.goalAmount)} for ${esc(organization.name)} if ${formatNumber(challenge.goal)} ${unit[1]} are reached`
+      : `${formatMoney(challenge.amountPerCompletion)} per ${unit[0]}, budget ${formatMoney(challenge.budget)}`;
+    return `<div class="progress-block"><div class="progress-block__label"><strong>${text}</strong></div><div class="progress-block__hint">${money}</div></div>`;
+  }
+  if (challenge.donationKind === 'goal') {
+    let hint;
+    if (challenge.status === 'ended') hint = p.goalReached ? `Goal reached: ${formatMoney(challenge.goalAmount)} donated to ${esc(organization.name)}.` : `Goal not reached: nothing was donated.`;
+    else hint = p.goalReached ? `Goal reached: ${formatMoney(challenge.goalAmount)} goes to ${esc(organization.name)}.` : `${formatMoney(challenge.goalAmount)} for ${esc(organization.name)} when the goal is reached.`;
+    return `<div class="progress-block">
+      <div class="progress-block__label"><strong>${formatNumber(p.completions)} of ${formatNumber(challenge.goal)} ${unit[1]}</strong><span>${p.percent}%</span></div>
+      ${ProgressBar({ percent: p.percent, done: p.goalReached })}
+      <div class="progress-block__hint">${hint}</div>
+    </div>`;
+  }
+  return `<div class="progress-block">
+    <div class="progress-block__label"><strong>${formatMoney(p.budgetUsed)} of ${formatMoney(challenge.budget)} budget</strong><span>${p.percent}%</span></div>
+    ${ProgressBar({ percent: p.percent, done: challenge.status === 'ended' })}
+    <div class="progress-block__hint">${plural(p.completions, unit[0], unit[1])} · ${formatMoney(challenge.amountPerCompletion)} per ${unit[0]} for ${esc(organization.name)}</div>
+  </div>`;
+}
+
+/* Progress in a few words, for the calendar. */
+function progressLabel(c) {
+  if (c.status === 'scheduled') return c.donationKind === 'goal' ? `goal ${formatNumber(c.goal)} completions` : `budget ${formatMoney(c.budget)}`;
+  if (c.donationKind === 'goal') return `${formatNumber(c.progress.completions)} of ${formatNumber(c.goal)} completions`;
+  return `${formatMoney(c.progress.budgetUsed)} of ${formatMoney(c.budget)} budget`;
+}
+
+function ChallengeBadges({ challenge, showStatus }) {
+  return `<div class="badges">
+    ${showStatus ? Badge({ text: STATUS_LABELS[challenge.status], tone: STATUS_TONES[challenge.status] }) : ''}
+    ${challenge.isGroupChallenge ? Badge({ text: `Group challenge · groups of ${challenge.groupSize}`, tone: 'info' }) : ''}
+    ${Badge({ text: FREQUENCY_LABELS[challenge.frequency] })}
+    ${Badge({ text: challenge.completionMethod === 'survey' ? 'Survey' : 'Photo proof' })}
+    ${Badge({ text: challenge.donationKind === 'goal' ? 'Goal donation' : 'Per completion', tone: 'primary' })}
+  </div>`;
+}
+
+/* What the employee did in a challenge, in one line. */
+function MyChallengeStatus({ challenge, participation }) {
+  if (!participation) return '';
+  if (challenge.status === 'scheduled') return 'Coming soon';
+  if (challenge.status === 'ended') return participation.completions ? `You took part ${participation.completions === 1 ? 'once' : participation.completions + ' times'}` : 'You did not take part';
+  if (challenge.isGroupChallenge) return participation.canCompleteNow ? 'Your part for this week is open' : 'Your part for this week is done';
+  if (challenge.frequency === 'once') return participation.completions ? 'Completed' : 'Not completed yet';
+  const times = participation.completions ? `Completed ${participation.completions === 1 ? 'once' : participation.completions + ' times'}` : 'Not completed yet';
+  return participation.canCompleteNow ? times : `${times} · done for ${challenge.frequency === 'daily' ? 'today' : 'this week'}`;
+}
+
+function ChallengeCard({ challenge, organization, participation }) {
+  const status = MyChallengeStatus({ challenge, participation });
+  return `<a class="card card--tight challenge-card" href="${href('/challenges/' + challenge.id)}">
+    ${ChallengeBadges({ challenge, showStatus: challenge.status !== 'active' })}
+    <div><h3>${esc(challenge.title)}</h3><p class="challenge-card__org">for ${esc(organization.name)}</p></div>
+    ${ChallengeProgress({ challenge, organization })}
+    ${status ? `<div class="my-status">${esc(status)}</div>` : ''}
+    <div class="challenge-card__meta"><span>${formatDateRange(challenge.startsAt, challenge.endsAt)}</span><span>${formatNumber(challenge.points)} points per completion</span></div>
+  </a>`;
+}
+
+/* A leaderboard of people. The viewer is highlighted; long lists show the
+   top 10 and the viewer's own row. */
+function PeopleLeaderboard({ items, viewer, showDepartment, limit = 10 }) {
+  const myIndex = items.findIndex(r => r.memberId === viewer.id);
+  let rows = items.slice(0, limit);
+  if (myIndex === limit) rows = [...rows, items[myIndex]];
+  else if (myIndex > limit) rows = [...rows, { gap: true }, items[myIndex]];
+  const columns = [
+    { label: '#', render: r => r.gap ? '' : RankCell(r.rank) },
+    { label: 'Name', render: r => r.gap ? `… ${formatNumber(myIndex - limit)} more …` : (r.memberId === viewer.id ? `<span class="person">${Avatar({ name: viewer.name, small: true })}You</span>` : PersonName(r.name)) },
+    /* An anonymous row shows no department: in a small department it could tell who it is. */
+    ...(showDepartment ? [{ label: 'Department', render: r => r.gap || (r.name === null && r.memberId !== viewer.id) ? '' : esc(r.departmentName || '–') }] : []),
+    { label: 'Points', num: true, render: r => r.gap ? '' : formatNumber(r.points) },
+  ];
+  return Table({ columns, rows, rowClass: r => r.gap ? 'is-gap' : r.memberId === viewer.id ? 'is-me' : '' });
+}
+function DepartmentLeaderboard({ items, myDepartmentId }) {
+  return Table({
+    columns: [
+      { label: '#', render: r => RankCell(r.rank) },
+      { label: 'Department', render: r => esc(r.name) + (r.departmentId === myDepartmentId ? ' <span class="badge badge--primary">Your department</span>' : '') },
+      { label: 'Employees', num: true, render: r => formatNumber(r.memberCount) },
+      { label: 'Points', num: true, render: r => r.statsHidden ? '<span class="muted">Hidden (fewer than 5)</span>' : formatNumber(r.points) },
+    ],
+    rows: items,
+    rowClass: r => r.departmentId === myDepartmentId ? 'is-me' : '',
+  });
+}
+
+/* The four choices of who can see an employee's results (US-19, US-22). */
+function VisibilityChooser({ value, name = 'resultsVisibility' }) {
+  return `<div class="choice-list" role="radiogroup">
+    ${VISIBILITY_OPTIONS.map(o => `<label class="choice"><input type="radio" name="${name}" value="${o.value}"${o.value === value ? ' checked' : ''} required><span><span class="choice__title">${esc(o.title)}</span><br><span class="choice__text">${esc(o.text)}</span></span></label>`).join('')}
+  </div>
+  <p class="small muted" style="margin-top:var(--space-3)">Showing your results is voluntary. Not showing them has no consequences, and your results are never used to evaluate your work.</p>`;
+}
+
+/* A month grid of challenges, with an agenda list below it (US-03). */
+function CalendarMonth({ month, challenges, link }) {
+  const [y, m] = month.split('-').map(Number);
+  const first = Date.UTC(y, m - 1, 1) / DAY_MS;
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const startOffset = (new Date(first * DAY_MS).getUTCDay() + 6) % 7;
+  const gridStart = first - startOffset;
+  const cells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+  const visible = challenges.filter(c => c.status !== 'cancelled');
+  let html = `<div class="calendar">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="calendar__head">${d}</div>`).join('')}`;
+  for (let i = 0; i < cells; i++) {
+    const day = gridStart + i;
+    const inMonth = day >= first && day < first + daysInMonth;
+    const events = visible.filter(c => dayNumber(c.startsAt) <= day && day <= dayNumber(c.endsAt));
+    html += `<div class="calendar__day${inMonth ? '' : ' calendar__day--other'}${day === TODAY_DAY ? ' calendar__day--today' : ''}">
+      <span class="calendar__date">${new Date(day * DAY_MS).getUTCDate()}</span>
+      ${events.slice(0, 2).map(c => `<a class="calendar__event" style="background:${c.color}" href="${link(c)}" title="${esc(`${c.title}, for ${c.organizationName}: ${c.progressLabel}`)}">${esc(c.title)}</a>`).join('')}
+      ${events.length > 2 ? `<span class="calendar__more">+${events.length - 2} more</span>` : ''}
+    </div>`;
+  }
+  html += '</div>';
+  const monthEnd = first + daysInMonth - 1;
+  const inThisMonth = visible.filter(c => dayNumber(c.startsAt) <= monthEnd && dayNumber(c.endsAt) >= first);
+  html += inThisMonth.length
+    ? `<ul class="agenda">${inThisMonth.map(c => `<li><a href="${link(c)}"><span class="agenda__swatch" style="background:${c.color}"></span><span><strong>${esc(c.title)}</strong> <span class="muted">for ${esc(c.organizationName)}</span><br><span class="muted">${formatDateRange(c.startsAt, c.endsAt)} · ${STATUS_LABELS[c.status]} · ${esc(c.progressLabel)}</span></span></a></li>`).join('')}</ul>`
+    : `<p class="muted" style="margin-top:var(--space-4)">No challenges this month.</p>`;
+  return html;
+}
+
+/* A survey question rendered as a form control (US-04). */
+function SurveyQuestion({ question, index }) {
+  const name = 'answer-' + question.id;
+  let control;
+  if (question.type === 'singleChoice') {
+    control = `<div class="inline-choices">${question.options.map(o => `<label><input type="radio" name="${name}" value="${esc(o)}" required>${esc(o)}</label>`).join('')}</div>`;
+  } else if (question.type === 'rating') {
+    control = `<div class="rating">${[1, 2, 3, 4, 5].map(n => `<label><input type="radio" name="${name}" value="${n}" required>${n}</label>`).join('')}</div><span class="field__hint">1 = not important, 5 = very important</span>`;
+  } else {
+    control = `<textarea name="${name}" placeholder="Your answer"></textarea>`;
+  }
+  return `<fieldset><legend>${index + 1}. ${esc(question.text)}</legend>${control}</fieldset>`;
+}
+
+/* One question in the survey editor of the challenge form (US-07). */
+function QuestionEditorRow({ question, locked }) {
+  const q = question || { text: '', type: 'singleChoice', options: ['', ''] };
+  const lock = locked ? ' disabled data-locked' : '';
+  return `<div class="question-editor" data-question>
+    <div class="question-editor__row">
+      <input type="text" name="questionText" placeholder="Question" value="${esc(q.text)}" required aria-label="Question"${lock}>
+      <select name="questionType" data-change="question-type" aria-label="Type of answer"${lock}>
+        <option value="singleChoice"${q.type === 'singleChoice' ? ' selected' : ''}>Single choice</option>
+        <option value="rating"${q.type === 'rating' ? ' selected' : ''}>Rating 1–5</option>
+        <option value="text"${q.type === 'text' ? ' selected' : ''}>Text answer</option>
+      </select>
+      ${locked ? '' : Button({ label: 'Remove', action: 'remove-question', variant: 'ghost', small: true })}
+    </div>
+    <input type="text" name="questionOptions" placeholder="Answers, separated by commas" value="${esc((q.options || []).filter(Boolean).join(', '))}" ${q.type === 'singleChoice' ? '' : 'hidden'} aria-label="Answers"${lock}>
+  </div>`;
+}
+
+/* Splits a list into groups of at least groupSize: the leftovers are spread
+   over the groups, so that no group is smaller than the chosen size. */
+function splitIntoGroups(list, groupSize) {
+  const count = Math.max(1, Math.floor(list.length / groupSize));
+  const groups = Array.from({ length: count }, () => []);
+  list.forEach((item, i) => groups[Math.floor(i * count / list.length)].push(item));
+  return groups;
+}
+
+/* Every employee with a group select, for forming groups by hand (US-07). */
+function ManualGroupsTable({ employees, groupSize }) {
+  const groups = splitIntoGroups(employees, groupSize);
+  const groupCount = groups.length;
+  const groupOf = new Map(groups.flatMap((g, gi) => g.map(m => [m.id, gi])));
+  return Table({
+    columns: [
+      { label: 'Employee', render: m => esc(m.name) },
+      { label: 'Group', render: (m, i) => `<select name="group-${m.id}" data-change="manual-group" data-manual-group aria-label="Group of ${esc(m.name)}" style="max-width:140px">${Array.from({ length: groupCount }, (_, g) => `<option${g === groupOf.get(m.id) ? ' selected' : ''}>Group ${g + 1}</option>`).join('')}</select>` },
+    ],
+    rows: employees,
+    rowAttrs: m => `data-search="${esc(m.name.toLowerCase())}"`,
+  }) + `<p class="small" data-groups-summary>${ManualGroupsSummary({ sizes: groups.map(g => g.length), groupSize })}</p>`;
+}
+/* The sizes of the groups formed by hand, with a warning for a group that is too small. */
+function ManualGroupsSummary({ sizes, groupSize }) {
+  const filled = sizes.filter(n => n > 0);
+  const small = filled.filter(n => n < groupSize);
+  const text = `${plural(sum(filled), 'employee', 'employees')} in ${plural(filled.length, 'group', 'groups')}: ${sizes.map((n, i) => n ? `Group ${i + 1} has ${n}` : null).filter(Boolean).slice(0, 8).join(', ')}${filled.length > 8 ? ', …' : ''}.`;
+  return small.length
+    ? `<span style="color:var(--color-danger)">${text} ${plural(small.length, 'group has', 'groups have')} fewer than ${groupSize} members. Move people so that every group has at least ${groupSize}.</span>`
+    : `<span class="muted">${text}</span>`;
+}
+
+/* A preview of groups formed at random (US-07). */
+function GroupsPreview({ names, groupSize, shown = 3 }) {
+  if (names.length < groupSize) return `<p class="small" style="color:var(--color-danger)">Only ${plural(names.length, 'employee', 'employees')}: a group of ${groupSize} cannot be formed. Choose a smaller group size.</p>`;
+  const groups = splitIntoGroups(names, groupSize);
+  const larger = groups.filter(g => g.length > groupSize).length;
+  return `<p class="small"><strong>${plural(names.length, 'employee', 'employees')} → ${plural(groups.length, 'group', 'groups')}</strong>${larger ? ` (${plural(larger, 'group gets', 'groups get')} extra members, so that no group has fewer than ${groupSize})` : ''}</p>
+    <div class="grid-cards">${groups.slice(0, shown).map((g, i) => `<div class="card card--tight"><h3>Group ${i + 1}</h3><ul class="member-list">${g.map(n => `<li>${Avatar({ name: n, small: true })}${esc(n)}</li>`).join('')}</ul></div>`).join('')}</div>
+    ${groups.length > shown ? `<p class="small muted">… and ${plural(groups.length - shown, 'more group', 'more groups')}.</p>` : ''}`;
+}
+
+/* =============================================================================
+   MODALS
+   Dialogs opened with data-action="open-modal" data-modal="<name>".
+   Each returns { title, body, actions } from the current props.
+   ========================================================================== */
+const MODALS = {
+  /* US-11 */
+  'add-calendar': ({ data }) => ({
+    title: 'Add the company calendar',
+    body: `<p>Add <strong>${esc(data.calendar.name)}</strong> to your own Google Calendar. New challenges then appear next to your other events automatically.</p>`,
+    actions: Button({ label: 'Cancel', action: 'close-modal' }) + Button({ label: 'Add to Google Calendar', variant: 'primary', icon: 'calendar', action: 'toast', attrs: `data-message="${esc(`“${data.calendar.name}” was added to your Google Calendar.`)}" data-close="1"` }),
+  }),
+
+  /* US-13 and US-16 */
+  'share': ({ data, role, viewer, args }) => {
+    const isAdmin = ROLES[role].isAdmin;
+    const total = data.impact[role] ? data.impact[role] : null;
+    const company = isAdmin ? data.adminResults.company : total.company.total;
+    const texts = {};
+    if (args.challenge) {
+      const c = findChallenge(data, args.challenge);
+      const org = findOrganization(data, c.organizationId);
+      /* Only someone who took part says so; anyone else invites others. */
+      const p = findParticipation(data, role, c.id);
+      const tookPart = args.done || (p && p.completions > 0);
+      const running = c.status === 'active' || c.status === 'scheduled';
+      texts.challenge = tookPart
+        ? (args.done || running ? `I just took part in “${c.title}” with ${data.company.name} on Mi, for ${org.name}.` : `I took part in “${c.title}” with ${data.company.name} on Mi, for ${org.name}.`)
+        : running ? `Join the “${c.title}” challenge with ${data.company.name} on Mi, for ${org.name}.`
+        : `${sentence(`${data.company.name} employees took part in “${c.title}” on Mi, for ${org.name}`)}`;
+    }
+    if (!isAdmin) {
+      const me = total.me.total;
+      texts.me = `I took part in ${plural(me.challenges, 'charity challenge', 'charity challenges')} with ${data.company.name} on Mi, completed them ${plural(me.completions, 'time', 'times')}, and contributed ${formatMoney(me.contributed)} to good causes.`;
+      const dept = total.department;
+      if (dept && !dept.statsHidden) texts.department = `Our ${viewer.departmentName} team at ${data.company.name} completed charity challenges ${plural(dept.total.completions, 'time', 'times')} on Mi and donated ${formatMoney(dept.total.donated)} to good causes.`;
+    }
+    const paidTo = [...new Set(data.donations.items.filter(d => d.status === 'paidOut').map(d => findOrganization(data, d.organizationId).name))];
+    const toWhom = paidTo.length ? ' to ' + (paidTo.length > 1 ? paidTo.slice(0, -1).join(', ') + ' and ' + paidTo[paidTo.length - 1] : paidTo[0]) : '';
+    texts.company = `${data.company.name} employees completed charity challenges ${plural(company.completions, 'time', 'times')} on Mi and donated ${formatMoney(company.donated)}${toWhom}.`;
+    const labels = { challenge: 'This challenge', me: 'My achievements', department: 'My department', company: isAdmin ? 'Our company' : 'My company' };
+    const keys = Object.keys(texts);
+    const selected = keys.includes(args.subject) ? args.subject : keys[0];
+    return {
+      title: isAdmin ? 'Share our impact' : 'Share on social media',
+      body: `<form class="form" data-share-form>
+        ${keys.length > 1 ? `<div class="inline-choices">${keys.map(k => `<label><input type="radio" name="subject" value="${k}"${k === selected ? ' checked' : ''} data-change="share-subject">${labels[k]}</label>`).join('')}</div>` : ''}
+        ${keys.map(k => `<div class="share-preview" data-share-text="${k}"${k === selected ? '' : ' hidden'}>${esc(texts[k])}<br><span class="muted">mi.example.com</span></div>`).join('')}
+        <div class="share-networks">${['LinkedIn', 'Facebook', 'X', 'Instagram'].map(n => Button({ label: n, action: 'share-to', attrs: `data-network="${n}"` })).join('')}</div>
+      </form>`,
+      actions: Button({ label: 'Copy text', icon: 'copy', action: 'share-to', attrs: 'data-network="copy"' }) + Button({ label: 'Close', action: 'close-modal' }),
+    };
+  },
+
+  /* US-19 */
+  'visibility': ({ viewer }) => ({
+    title: 'Who can see your results?',
+    body: `<form class="form" data-submit="visibility" id="visibility-form">${VisibilityChooser({ value: viewer.resultsVisibility })}</form>`,
+    actions: Button({ label: 'Cancel', action: 'close-modal' }) + `<button class="btn btn--primary" type="submit" form="visibility-form">Save</button>`,
+  }),
+
+  /* US-20 */
+  'end-challenge': ({ data, args }) => {
+    const c = findChallenge(data, args.id);
+    const org = findOrganization(data, c.organizationId);
+    let effect;
+    if (c.donationKind === 'perCompletion') effect = `${formatMoney(c.progress.pledged)} earned so far is donated to ${esc(org.name)}.`;
+    else effect = c.progress.goalReached ? `The goal is reached, so ${formatMoney(c.goalAmount)} is donated to ${esc(org.name)}.` : `The goal is not reached yet (${formatNumber(c.progress.completions)} of ${formatNumber(c.goal)}), so nothing is donated.`;
+    return {
+      title: `End “${c.title}” early?`,
+      body: `<p>Employees can no longer complete it from today. ${effect}</p>`,
+      actions: Button({ label: 'Keep it running', action: 'close-modal' }) + Button({ label: 'End challenge', variant: 'primary', action: 'toast', attrs: `data-message="${esc(`“${c.title}” has ended.`)}" data-close="1" data-navigate="/admin/challenges"` }),
+    };
+  },
+  'cancel-challenge': ({ data, args }) => {
+    const c = findChallenge(data, args.id);
+    return {
+      title: `Cancel “${c.title}”?`,
+      body: `<p>The challenge is removed from the employees' list and the company calendar. <strong>Nothing is donated</strong>, also not for completions made so far. Employees keep their completions in their history.</p>`,
+      actions: Button({ label: 'Keep it', action: 'close-modal' }) + Button({ label: 'Cancel challenge', variant: 'danger-solid', action: 'toast', attrs: `data-message="${esc(`“${c.title}” was cancelled.`)}" data-close="1" data-navigate="/admin/challenges"` }),
+    };
+  },
+
+  /* US-23 */
+  'remove-member': ({ data, args }) => {
+    const m = findMember(data, args.id);
+    return {
+      title: `Remove ${m.name}?`,
+      body: `<p>${esc(m.name)} loses access to ${esc(data.company.name)} on Mi. Their name, work email, and department are deleted.</p>
+        <p class="muted small">Their completions and contributions stay in the company's totals and donations, but are no longer linked to them.</p>`,
+      actions: Button({ label: 'Cancel', action: 'close-modal' }) + Button({ label: 'Remove member', variant: 'danger-solid', action: 'toast', attrs: `data-message="${esc(sentence(`${m.name} was removed from ${data.company.name}`))}" data-close="1"` }),
+    };
+  },
+
+  /* US-06 */
+  'invite-created': ({ data, args }) => {
+    const code = data.company.name.slice(0, 4).toUpperCase() + '-N8W3';
+    const url = 'https://mi.example.com/join/' + code;
+    return {
+      title: 'Invite link created',
+      body: `<p>Send this link to your employees. It works until <strong>${formatDate(args.expires)}</strong> for at most <strong>${plural(Number(args.uses), 'person', 'people')}</strong>.</p>
+        <div class="copy-field"><input type="text" readonly value="${url}" aria-label="Invite link">${Button({ label: 'Copy', icon: 'copy', action: 'copy', attrs: `data-copy="${url}"` })}</div>`,
+      actions: Button({ label: 'Done', variant: 'primary', action: 'close-modal' }),
+    };
+  },
+  'revoke-invite': ({ data, args }) => {
+    const link = data.inviteLinks.items.find(l => l.id === args.id);
+    return {
+      title: 'Revoke this invite link?',
+      body: `<p><code>${esc(link.code)}</code> stops working immediately. People who already joined stay members.</p>`,
+      actions: Button({ label: 'Cancel', action: 'close-modal' }) + Button({ label: 'Revoke link', variant: 'danger-solid', action: 'toast', attrs: `data-message="The invite link ${esc(link.code)} was revoked." data-close="1"` }),
+    };
+  },
+
+  /* US-02: the full privacy notice */
+  'privacy-notice': ({ data }) => ({
+    title: 'Privacy notice',
+    body: `<p><strong>What ${esc(data.company.name)} sees about you:</strong> your name, your work email, and your department. It uses them to manage its members, for example to invite or remove people.</p>
+      <p><strong>What stays anonymous:</strong> what you complete, contribute, and answer. Your company and your colleagues see only counts and sums, unless you choose to show your results. Numbers about fewer than 5 employees are never shown.</p>
+      <p><strong>When you leave:</strong> your name, email, and department are deleted. Your completions stay in the totals without your name.</p>`,
+    actions: Button({ label: 'Close', variant: 'primary', action: 'close-modal' }),
+  }),
+};
+
+/* =============================================================================
+   SCREENS
+   One block per screen. Each screen gets props:
+   { data, role, viewer, params } where data is DATA[company], viewer is the
+   signed-in person of the role, and params are the route and query values.
+   ========================================================================== */
+
+/* ----- US-01: Sign in ------------------------------------------------------ */
+function SignInScreen({ role, viewer }) {
+  return `<div class="auth"><div class="card auth__card">
+    <div class="auth__logo">${Logo({ link: href('/sign-in') })}</div>
+    <h1>Sign in to Mi</h1>
+    <p class="muted">Take part in your company's charity challenges and see what your effort achieves.</p>
+    ${Button({ label: 'Sign in with Google', icon: 'google', variant: 'google', action: 'sign-in' })}
+    <div class="divider">or with your Mi account</div>
+    <form class="form" data-submit="sign-in">
+      ${Field({ label: 'Work email', id: 'signin-email', control: `<input id="signin-email" type="email" name="email" placeholder="${esc(viewer.email)}" required>` })}
+      ${Field({ label: 'Password', id: 'signin-password', control: '<input id="signin-password" type="password" name="password" required>' })}
+      <button class="btn btn--primary btn--block" type="submit">Sign in</button>
+      <a class="small" href="#" data-action="toast" data-message="If an account exists for this email, we sent a link to reset the password.">Forgot your password?</a>
+    </form>
+    <p class="small muted" style="margin-top:var(--space-4)">${ROLES[role].isAdmin ? 'Corporate admins sign in here too.' : 'New to Mi? You join with the invite link your company sends you.'}</p>
+  </div></div>`;
+}
+
+/* ----- US-02: Join a company with an invite link --------------------------- */
+function JoinScreen({ data, params }) {
+  const link = data.inviteLinks.items.find(l => l.code === params.code);
+  if (!link || link.status !== 'active') {
+    const reason = !link ? 'This invite link is not valid.' : link.status === 'expired' ? `This invite link expired on ${formatDate(link.expiresAt)}.` : 'This invite link was revoked.';
+    return `<div class="auth"><div class="card auth__card">
+      <div class="auth__logo">${Logo({ link: href('/sign-in') })}</div>
+      <h1>You can't join with this link</h1>
+      ${Notice({ tone: 'danger', icon: 'warning', text: `<p>${reason} Ask your corporate admin for a new invite link.</p>` })}
+      <div class="card__footer">${Button({ label: 'Go to sign-in', href: href('/sign-in'), variant: 'primary' })}</div>
+    </div></div>`;
+  }
+  return `<div class="auth"><div class="card auth__card auth__card--wide">
+    <div class="auth__logo">${Logo({ link: href('/sign-in') })}</div>
+    <h1>Join ${esc(data.company.name)} on Mi</h1>
+    <p class="muted">You were invited to take part in the charity challenges of ${esc(sentence(data.company.name))} Every challenge you complete helps a charity organization.</p>
+    ${Notice({ icon: 'lock', text: `<p><strong>Privacy:</strong> ${esc(data.company.name)} sees your name, work email, and department. What you complete stays anonymous unless you choose to show it. <a href="#" data-action="open-modal" data-modal="privacy-notice">Read the privacy notice</a></p>` })}
+    <div style="margin-top:var(--space-4)">${Button({ label: 'Join with Google', icon: 'google', variant: 'google', href: href('/welcome') })}</div>
+    <div class="divider">or create a Mi account</div>
+    <form class="form" data-submit="join">
+      ${Field({ label: 'Full name', id: 'join-name', control: '<input id="join-name" type="text" name="name" placeholder="John Doe" required>' })}
+      ${Field({ label: 'Work email', id: 'join-email', control: `<input id="join-email" type="email" name="email" placeholder="john.doe@${esc(data.viewers.admin.email.split('@')[1])}" required>` })}
+      ${Field({ label: 'Password', id: 'join-password', control: '<input id="join-password" type="password" name="password" required>' })}
+      <button class="btn btn--primary btn--block" type="submit">Join ${esc(data.company.name)}</button>
+    </form>
+    <p class="small muted" style="margin-top:var(--space-4)">Invite link <code>${esc(link.code)}</code> · valid until ${formatDate(link.expiresAt)}. Already have an account? <a href="${href('/sign-in')}">Sign in</a></p>
+  </div></div>`;
+}
+
+/* ----- US-22, US-19: Welcome setup ---------------------------------------- */
+function WelcomeScreen({ data, viewer }) {
+  return `<div class="auth"><div class="card auth__card auth__card--wide">
+    <div class="auth__logo">${Logo({ link: href('/challenges') })}</div>
+    <h1>Welcome to Mi, ${esc(viewer.name.split(' ')[0])}!</h1>
+    <p class="muted">You are now a member of ${esc(sentence(data.company.name))} One question before you start:</p>
+    <form class="form" data-submit="welcome">
+      <h2 style="margin:0">Who can see your results?</h2>
+      ${VisibilityChooser({ value: null })}
+      <p class="small muted">You can change this at any time in Settings or on your impact page.</p>
+      <button class="btn btn--primary btn--block" type="submit">Continue to the challenges</button>
+    </form>
+  </div></div>`;
+}
+
+/* ----- US-03, US-11: Browse challenges in a list or a calendar ------------- */
+function ChallengesScreen({ data, role, params }) {
+  const view = params.view === 'calendar' ? 'calendar' : 'list';
+  const visible = data.challenges.items.filter(c => c.status !== 'cancelled');
+  const card = c => ChallengeCard({ challenge: c, organization: findOrganization(data, c.organizationId), participation: findParticipation(data, role, c.id) });
+  const section = (title, items, empty) => `<section class="section"><h2>${title}</h2>${items.length ? `<div class="grid-cards">${items.map(card).join('')}</div>` : `<p class="muted">${empty}</p>`}</section>`;
+  let body;
+  if (view === 'list') {
+    body = section('Open now', visible.filter(c => c.status === 'active'), 'There are no open challenges right now.')
+      + section('Coming soon', visible.filter(c => c.status === 'scheduled'), 'Nothing planned yet.')
+      + section('Ended', visible.filter(c => c.status === 'ended'), 'No ended challenges yet.');
+  } else {
+    const month = /^\d{4}-\d{2}$/.test(params.month || '') ? params.month : TODAY.slice(0, 7);
+    const [y, m] = month.split('-').map(Number);
+    const shift = d => { const t = new Date(Date.UTC(y, m - 1 + d, 1)); return t.toISOString().slice(0, 7); };
+    const title = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    body = `<div class="calendar-nav">
+        ${Button({ label: 'Previous', icon: 'arrowLeft', href: href('/challenges', { view: 'calendar', month: shift(-1) }), small: true })}
+        <h2>${title}</h2>
+        ${Button({ label: 'Next', icon: 'arrowRight', href: href('/challenges', { view: 'calendar', month: shift(1) }), small: true })}
+        ${month !== TODAY.slice(0, 7) ? Button({ label: 'Today', href: href('/challenges', { view: 'calendar' }), small: true, variant: 'ghost' }) : ''}
+      </div>
+      ${CalendarMonth({ month, challenges: visible.map(c => ({ ...c, color: challengeColor(data, c.id), organizationName: findOrganization(data, c.organizationId).name, progressLabel: progressLabel(c) })), link: c => href('/challenges/' + c.id) })}`;
+  }
+  return PageHeader({
+      title: 'Challenges',
+      subtitle: `Choose a challenge of ${esc(data.company.name)} and help a good cause.`,
+      actions: Button({ label: 'Add to my Google Calendar', icon: 'calendar', action: 'open-modal', attrs: 'data-modal="add-calendar"' }),
+    })
+    + Tabs({ items: [
+      { label: 'List', href: href('/challenges'), active: view === 'list' },
+      { label: 'Calendar', href: href('/challenges', { view: 'calendar' }), active: view === 'calendar' },
+    ] })
+    + body;
+}
+
+/* ----- US-03, US-04, US-12: One challenge, and completing it --------------- */
+function ChallengeScreen({ data, role, viewer, params }) {
+  const c = findChallenge(data, params.id);
+  if (!c || c.status === 'cancelled') return NotFoundScreen({ role });
+  const org = findOrganization(data, c.organizationId);
+  const p = findParticipation(data, role, c.id);
+  const group = c.isGroupChallenge ? findGroupOf(data, c.id, viewer.id) : null;
+  const perCompletion = formatMoney(c.donationKind === 'goal' ? { amount: c.goalAmount.amount / c.goal } : c.isGroupChallenge ? { amount: c.amountPerCompletion.amount / c.groupSize } : c.amountPerCompletion);
+  const myPoints = c.isGroupChallenge ? c.points / c.groupSize : c.points;
+
+  let complete;
+  if (c.status === 'scheduled') complete = Notice({ icon: 'calendar', text: `<p>This challenge starts on <strong>${formatDate(c.startsAt)}</strong>. Come back then to complete it.</p>` });
+  else if (c.status === 'ended') complete = Notice({ text: `<p>This challenge ended on ${formatDate(c.endsAt)}.${p.completions ? ` <a href="${href('/feedback', { challenge: c.id })}">Give feedback on it</a>.` : ''}</p>` });
+  else if (!p.canCompleteNow) {
+    const waiting = group ? c.groupSize - group.currentRound.completedMemberIds.length : 0;
+    const text = c.isGroupChallenge ? `You did your part this week. Your group is waiting for ${plural(waiting, 'more member', 'more members')}.`
+      : c.frequency === 'once' ? 'You completed this challenge. Thank you!'
+      : c.frequency === 'daily' ? 'You completed it today. Come back tomorrow!'
+      : 'You completed it this week. Come back next week!';
+    complete = Notice({ tone: 'success', icon: 'check', text: `<p>${text}</p>` });
+  } else {
+    const proof = c.completionMethod === 'survey'
+      ? c.questions.map((q, i) => SurveyQuestion({ question: q, index: i })).join('')
+      : `<label class="upload">${Icon('photo', 32)}<span><strong>Upload a photo as proof</strong><br><span class="small muted">JPG or PNG, taken today</span></span><input type="file" name="photo" accept="image/*" required data-change="photo-preview"><img class="upload__preview" alt="" hidden></label>`;
+    complete = `<form class="form" data-submit="complete-challenge" data-id="${c.id}">
+      ${proof}
+      <button class="btn btn--donate" type="submit">${Icon('heart', 24)}<span>Donate</span></button>
+      <p class="small muted" style="text-align:center;margin:0">Your completion gives ${perCompletion} to ${esc(org.name)} and ${formatNumber(myPoints)} points to you.</p>
+    </form>`;
+  }
+
+  const groupCard = group ? Card({
+    title: `Your group: ${group.name}`,
+    body: `<p class="small muted">Every member has to complete the challenge for the group to complete it. Your group completed it ${group.completions === 1 ? 'once' : plural(group.completions, 'time', 'times')} so far. This week:</p>
+      <ul class="member-list">${group.memberIds.map(id => {
+        const m = findMember(data, id);
+        const name = nameForEmployees(m, viewer);
+        const done = group.currentRound.completedMemberIds.includes(id);
+        return `<li>${Avatar({ name: name === null ? '?' : m.name, small: true })}${name === null ? '<span class="anonymous">Group member</span>' : esc(name)}<span class="status">${done ? Badge({ text: 'Done', tone: 'success' }) : Badge({ text: 'Not yet' })}</span></li>`;
+      }).join('')}</ul>
+      <p class="small muted" style="margin-top:var(--space-3)">Names are shown only for members who show their results to other employees.</p>`,
+  }) : '';
+
+  return PageHeader({
+      title: c.title,
+      subtitle: `for <strong>${esc(org.name)}</strong> · ${formatDateRange(c.startsAt, c.endsAt)}`,
+      back: { label: 'All challenges', href: href('/challenges') },
+      actions: Button({ label: 'Share', icon: 'share', action: 'open-modal', attrs: `data-modal="share" data-subject="challenge" data-challenge="${c.id}"` }),
+    })
+    + `<div class="layout-2"><div class="stack">
+        ${ChallengeBadges({ challenge: c, showStatus: true })}
+        ${Card({ title: 'About', body: `<div class="prose"><p>${esc(c.description)}</p></div>` })}
+        ${Card({ title: 'How to complete it', body: `<div class="prose"><p>${esc(c.instructions)}</p></div>` })}
+        ${Card({ title: 'Why we do it', body: `<div class="prose"><p>${esc(c.campaignDescription)}</p></div><p class="small muted">${esc(org.name)}: ${esc(org.description)}</p>` })}
+        ${Card({ title: c.status === 'active' ? 'Complete the challenge' : 'Completing', body: complete })}
+      </div><div class="stack">
+        ${Card({ title: 'Progress', body: ChallengeProgress({ challenge: c, organization: org }) })}
+        ${Card({ title: 'Your part', body: `<dl class="key-values">
+            <dt>You can complete it</dt><dd>${FREQUENCY_LABELS[c.frequency]}${c.isGroupChallenge ? ' (with your group)' : ''}</dd>
+            <dt>Each completion</dt><dd>${formatNumber(myPoints)} points${c.isGroupChallenge ? ` (${formatNumber(c.points)} split among ${c.groupSize})` : ''}</dd>
+            <dt>Your completions</dt><dd>${formatNumber(p.completions)}</dd>
+            <dt>Your points</dt><dd>${formatNumber(p.points)}</dd>
+          </dl>`,
+          footer: (data.leaderboards.challenges[c.id] ? Button({ label: 'Leaderboard', icon: 'trophy', small: true, href: href('/leaderboards', { board: 'challenge', challenge: c.id }) }) : '')
+            + (p.completions ? Button({ label: 'Give feedback', small: true, href: href('/feedback', { challenge: c.id }) }) : '') })}
+        ${groupCard}
+      </div></div>`;
+}
+
+/* ----- US-12, US-13, US-15: After completing ------------------------------- */
+function ChallengeDoneScreen({ data, role, viewer, params }) {
+  const c = findChallenge(data, params.id);
+  if (!c) return NotFoundScreen({ role });
+  const org = findOrganization(data, c.organizationId);
+  const amount = c.donationKind === 'goal' ? { amount: c.goalAmount.amount / c.goal } : c.isGroupChallenge ? { amount: c.amountPerCompletion.amount / c.groupSize } : c.amountPerCompletion;
+  const points = c.isGroupChallenge ? c.points / c.groupSize : c.points;
+  const group = c.isGroupChallenge ? findGroupOf(data, c.id, viewer.id) : null;
+  return `<div class="success card">
+    <div class="success__icon">${Icon('check', 40)}</div>
+    <h1>Thank you, ${esc(viewer.name.split(' ')[0])}!</h1>
+    <div class="success__amount">${formatMoney(amount)}</div>
+    <p><strong>${formatMoney(amount)} was donated to ${esc(org.name)}.</strong><br>You earned ${formatNumber(points)} points with “${esc(c.title)}”.</p>
+    ${group ? `<p class="muted">${group.currentRound.completedMemberIds.length + 1} of ${c.groupSize} members of ${esc(group.name)} have done their part this week.</p>` : ''}
+    <div class="card__footer" style="justify-content:center">
+      ${Button({ label: 'Share', icon: 'share', variant: 'primary', action: 'open-modal', attrs: `data-modal="share" data-subject="challenge" data-challenge="${c.id}" data-done="1"` })}
+      ${Button({ label: 'Give feedback', href: href('/feedback', { challenge: c.id }) })}
+      ${Button({ label: 'Back to challenges', href: href('/challenges'), variant: 'ghost' })}
+    </div>
+  </div>`;
+}
+
+/* ----- US-05, US-19, US-13: My impact -------------------------------------- */
+function ImpactScreen({ data, role, viewer, params }) {
+  const scopes = [{ value: 'me', label: 'Me' }, ...(viewer.departmentId ? [{ value: 'department', label: `My department (${viewer.departmentName})` }] : []), { value: 'company', label: 'My company' }];
+  const scope = scopes.some(s => s.value === params.scope) ? params.scope : 'me';
+  const period = PERIODS.some(p => p.value === params.period) ? params.period : 'total';
+  const impact = data.impact[role][scope];
+  const periodLabel = PERIODS.find(p => p.value === period).label.toLowerCase();
+
+  let stats;
+  if (impact.statsHidden) {
+    stats = HiddenStatsNotice({ name: viewer.departmentName, memberCount: data.departments.items.find(d => d.id === viewer.departmentId).memberCount });
+  } else {
+    const s = impact[period];
+    stats = `<div class="stats">
+      ${StatTile({ label: 'Completions', value: formatNumber(s.completions) })}
+      ${scope === 'me' ? StatTile({ label: 'Challenges taken part in', value: formatNumber(s.challenges) }) : StatTile({ label: 'Employees who took part', value: formatNumber(s.participants) })}
+      ${StatTile({ label: 'Points', value: formatNumber(s.points) })}
+      ${StatTile({ label: 'Contributed to donations', value: formatMoney(s.contributed), hint: 'All completions, including challenges that are still running' })}
+      ${StatTile({ label: 'Actually donated', value: formatMoney(s.donated), hint: 'Money already paid out to the organizations' })}
+    </div>`;
+  }
+
+  const mine = data.impact[role].myChallenges[period].items;
+  const myChallenges = scope === 'me' ? `<section class="section"><h2>Challenges I completed</h2>${mine.length ? Table({
+    columns: [
+      { label: 'Challenge', render: x => `<a href="${href('/challenges/' + x.challengeId)}">${esc(findChallenge(data, x.challengeId).title)}</a>` },
+      { label: 'Completions', num: true, render: x => formatNumber(x.completions) },
+      { label: 'Points', num: true, render: x => formatNumber(x.points) },
+      { label: 'Contributed', num: true, render: x => formatMoney(x.contributed) },
+      { label: 'Donated', num: true, render: x => {
+        const c = findChallenge(data, x.challengeId);
+        if (x.donated.amount > 0) return formatMoney(x.donated);
+        if (c.status === 'active') return '<span class="muted">Not yet, still running</span>';
+        return '<span class="muted">€0, goal not reached</span>';
+      } },
+    ],
+    rows: mine,
+  }) : `<p class="muted">You did not complete any challenge ${period === 'total' ? 'yet' : periodLabel}.</p>`}<p class="small muted" style="margin-top:var(--space-2)">${period === 'total' ? 'In total' : PERIODS.find(p => p.value === period).label}.</p></section>` : '';
+
+  const visibilityCard = scope === 'me' ? Card({
+    tight: true,
+    body: `<div class="row row--between"><div><strong>Who can see my results:</strong> ${esc(VISIBILITY_SHORT[viewer.resultsVisibility])}<br><span class="small muted">You can change it at any time.</span></div>
+      ${Button({ label: viewer.resultsVisibility === 'nobody' ? 'Show my results' : 'Change who sees them', action: 'open-modal', attrs: 'data-modal="visibility"' })}</div>`,
+  }) : '';
+
+  return PageHeader({
+      title: 'Impact',
+      subtitle: 'What your effort achieved, and what your colleagues achieved together.',
+      actions: Button({ label: 'Share', icon: 'share', action: 'open-modal', attrs: `data-modal="share" data-subject="${scope}"` }),
+    })
+    + Tabs({ items: scopes.map(s => ({ label: s.label, href: href('/impact', { scope: s.value, period }), active: s.value === scope })) })
+    + Tabs({ variant: 'pills', items: PERIODS.map(p => ({ label: p.label, href: href('/impact', { scope, period: p.value }), active: p.value === period })) })
+    + `<div class="stack">${visibilityCard}${stats}
+      <p class="small muted">${scope === 'me' ? 'Your results' : scope === 'department' ? `Results of everyone in ${esc(viewer.departmentName)}` : `Results of everyone at ${esc(data.company.name)}`}, ${periodLabel === 'total' ? 'in total' : periodLabel}.</p></div>`
+    + myChallenges;
+}
+
+/* ----- US-14: Leaderboards ------------------------------------------------- */
+function LeaderboardsScreen({ data, role, viewer, params }) {
+  const hasDepartments = data.company.hasDepartments;
+  const boards = [
+    { value: 'company', label: 'Company' },
+    ...(viewer.departmentId ? [{ value: 'department', label: 'My department' }] : []),
+    ...(hasDepartments ? [{ value: 'departments', label: 'Departments' }] : []),
+    { value: 'challenge', label: 'Per challenge' },
+  ];
+  const board = boards.some(b => b.value === params.board) ? params.board : 'company';
+  const note = '<p class="small muted" style="margin-top:var(--space-3)">All time, ranked by points. Names are shown only for colleagues who chose to show their results to other employees.</p>';
+  let body;
+  if (board === 'company') {
+    body = PeopleLeaderboard({ items: data.leaderboards.company.items, viewer, showDepartment: hasDepartments }) + note;
+  } else if (board === 'department') {
+    const dept = data.departments.items.find(d => d.id === viewer.departmentId);
+    const lb = data.leaderboards.byDepartment[dept.id];
+    body = lb ? PeopleLeaderboard({ items: lb.items, viewer }) + note : HiddenStatsNotice({ name: dept.name, memberCount: dept.memberCount });
+  } else if (board === 'departments') {
+    body = DepartmentLeaderboard({ items: data.leaderboards.departments.items, myDepartmentId: viewer.departmentId })
+      + '<p class="small muted" style="margin-top:var(--space-3)">All time, ranked by the total points of each department. Departments with fewer than 5 employees are not ranked.</p>';
+  } else {
+    const ranked = data.challenges.items.filter(c => data.leaderboards.challenges[c.id]);
+    const challengeId = ranked.some(c => c.id === params.challenge) ? params.challenge : ranked[0].id;
+    const c = findChallenge(data, challengeId);
+    const lb = data.leaderboards.challenges[challengeId];
+    const views = [{ value: 'people', label: 'People' }, ...(hasDepartments ? [{ value: 'departments', label: 'By department' }] : []), ...(lb.groups ? [{ value: 'groups', label: 'By group' }] : [])];
+    const by = views.some(v => v.value === params.by) ? params.by : 'people';
+    const myGroup = c.isGroupChallenge ? findGroupOf(data, c.id, viewer.id) : null;
+    let table;
+    if (by === 'people') table = PeopleLeaderboard({ items: lb.people.items, viewer, showDepartment: hasDepartments }) + note;
+    else if (by === 'departments') table = DepartmentLeaderboard({ items: lb.departments.items, myDepartmentId: viewer.departmentId });
+    else table = Table({
+      columns: [
+        { label: '#', render: r => RankCell(r.rank) },
+        { label: 'Group', render: r => esc(r.name) + (myGroup && r.groupId === myGroup.id ? ' <span class="badge badge--primary">Your group</span>' : '') },
+        { label: 'Completions', num: true, render: r => formatNumber(r.completions) },
+        { label: 'Points', num: true, render: r => formatNumber(r.points) },
+      ],
+      rows: (() => { const all = lb.groups.items; const top = all.slice(0, 10); const mine = myGroup ? all.find(r => r.groupId === myGroup.id) : null; return mine && !top.includes(mine) ? [...top, mine] : top; })(),
+      rowClass: r => myGroup && r.groupId === myGroup.id ? 'is-me' : '',
+    }) + '<p class="small muted" style="margin-top:var(--space-3)">Groups with the same points are ranked by who finished earlier.</p>';
+    body = `<div class="row" style="margin-bottom:var(--space-3)">
+        <label class="field__label" for="lb-challenge">Challenge</label>
+        <select id="lb-challenge" style="max-width:320px" data-change="navigate">${ranked.map(x => `<option value="${href('/leaderboards', { board: 'challenge', challenge: x.id })}"${x.id === challengeId ? ' selected' : ''}>${esc(x.title)}</option>`).join('')}</select>
+      </div>
+      ${Tabs({ variant: 'pills', items: views.map(v => ({ label: v.label, href: href('/leaderboards', { board: 'challenge', challenge: challengeId, by: v.value }), active: v.value === by })) })}
+      ${table}`;
+  }
+  return PageHeader({ title: 'Leaderboards', subtitle: 'Who did the most for good causes.' })
+    + Tabs({ items: boards.map(b => ({ label: b.label, href: href('/leaderboards', { board: b.value }), active: b.value === board })) })
+    + body;
+}
+
+/* ----- US-15: Give feedback ------------------------------------------------ */
+function FeedbackScreen({ data, role, params }) {
+  /* Challenges I took part in, plus the one I just completed (?challenge=). */
+  const takenPart = data.participations[role].items
+    .filter(x => x.completions > 0 || (x.challengeId === params.challenge && findChallenge(data, x.challengeId).status === 'active'))
+    .map(x => findChallenge(data, x.challengeId));
+  const rating = name => `<div class="rating">${[1, 2, 3, 4, 5].map(n => `<label><input type="radio" name="${name}" value="${n}" required>${n}</label>`).join('')}</div>`;
+  return PageHeader({ title: 'Feedback', subtitle: 'Tell us what works and what does not.' })
+    + `<div class="grid-cards" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+      ${Card({ title: 'About a challenge', body: takenPart.length ? `<form class="form" data-submit="feedback" data-message="Thank you! ${esc(data.company.name)} gets your feedback without your name.">
+          ${Field({ label: 'Challenge', id: 'fb-challenge', control: `<select id="fb-challenge" name="challenge" required>${takenPart.map(c => `<option value="${c.id}"${c.id === params.challenge ? ' selected' : ''}>${esc(c.title)}</option>`).join('')}</select>` })}
+          ${Field({ label: 'How did you like it?', control: rating('challengeRating') })}
+          ${Field({ label: 'Your feedback', id: 'fb-challenge-text', control: '<textarea id="fb-challenge-text" name="text" placeholder="What should the next challenge do better?" required></textarea>' })}
+          <p class="small muted" style="margin:0">${esc(data.company.name)} reads it without your name.</p>
+          <button class="btn btn--primary" type="submit">Send feedback</button>
+        </form>` : '<p class="muted">You can give feedback once you have taken part in a challenge.</p>' })}
+      ${Card({ title: 'About the Mi app', body: `<form class="form" data-submit="feedback" data-message="Thank you! The Mi team reads every message.">
+          ${Field({ label: 'How do you like Mi?', control: rating('appRating') })}
+          ${Field({ label: 'Your feedback', id: 'fb-app-text', control: '<textarea id="fb-app-text" name="text" placeholder="What would make the app better?" required></textarea>' })}
+          <p class="small muted" style="margin:0">Goes to the Mi team, not to your company.</p>
+          <button class="btn btn--primary" type="submit">Send feedback</button>
+        </form>` })}
+    </div>`;
+}
+
+/* ----- US-19: Settings ----------------------------------------------------- */
+function SettingsScreen({ data, viewer }) {
+  return PageHeader({ title: 'Settings' })
+    + `<div class="layout-2"><div class="stack">
+      ${Card({ title: 'Who can see my results', body: `<form class="form" data-submit="visibility">${VisibilityChooser({ value: viewer.resultsVisibility })}<div>${Button({ label: 'Save', variant: 'primary', type: 'submit' })}</div></form>` })}
+    </div><div class="stack">
+      ${Card({ title: 'My account', body: `<dl class="key-values">
+          <dt>Name</dt><dd>${esc(viewer.name)}</dd>
+          <dt>Work email</dt><dd>${esc(viewer.email)}</dd>
+          <dt>Company</dt><dd>${esc(data.company.name)}</dd>
+          <dt>Department</dt><dd>${esc(viewer.departmentName || 'None')}</dd>
+        </dl><p class="small muted" style="margin-top:var(--space-3)">Your corporate admin manages your department. <a href="#" data-action="open-modal" data-modal="privacy-notice">Privacy notice</a></p>`,
+        footer: Button({ label: 'Sign out', href: href('/sign-in') }) })}
+    </div></div>`;
+}
+
+/* ----- US-08: All challenges of the company (admin) ------------------------ */
+function AdminChallengesScreen({ data, params }) {
+  const filters = ['all', 'active', 'scheduled', 'ended', 'cancelled'];
+  const status = filters.includes(params.status) ? params.status : 'all';
+  const items = data.challenges.items.filter(c => status === 'all' || c.status === status);
+  const budgetCell = c => {
+    if (c.donationKind === 'perCompletion') return `${formatMoney(c.progress.budgetUsed)} <span class="muted">of ${formatMoney(c.budget)}</span>`;
+    if (c.status === 'ended') return c.progress.goalReached ? formatMoney(c.goalAmount) : '<span class="muted">€0, goal not reached</span>';
+    return `<span class="muted">${formatMoney(c.goalAmount)} if the goal is reached</span>`;
+  };
+  const progressCell = c => {
+    if (c.status === 'scheduled' || c.status === 'cancelled') return '<span class="muted">–</span>';
+    const label = c.donationKind === 'goal' ? `${formatNumber(c.progress.completions)} / ${formatNumber(c.goal)}` : plural(c.progress.completions, c.isGroupChallenge ? 'group completion' : 'completion', c.isGroupChallenge ? 'group completions' : 'completions');
+    return `<div style="min-width:140px">${ProgressBar({ percent: c.progress.percent, done: c.status === 'ended' })}<span class="small muted">${label} · ${c.progress.percent}%</span></div>`;
+  };
+  return PageHeader({
+      title: 'Challenges',
+      subtitle: `${plural(data.challenges.items.length, 'challenge', 'challenges')} of ${esc(sentence(data.company.name))} New challenges sync to the <a href="${href('/admin/calendar')}">company calendar</a>.`,
+      actions: Button({ label: 'New challenge', icon: 'plus', variant: 'primary', href: href('/admin/challenges/new') }),
+    })
+    + Tabs({ variant: 'pills', items: filters.map(f => ({ label: f === 'all' ? 'All' : STATUS_LABELS[f], href: href('/admin/challenges', f === 'all' ? {} : { status: f }), active: f === status })) })
+    + (items.length ? Table({
+      columns: [
+        { label: 'Challenge', render: c => `<a href="${href('/admin/challenges/' + c.id)}"><strong>${esc(c.title)}</strong></a><br><span class="small muted">${esc(findOrganization(data, c.organizationId).name)}${c.isGroupChallenge ? ' · group challenge' : ''}</span>` },
+        { label: 'Status', render: c => Badge({ text: STATUS_LABELS[c.status], tone: STATUS_TONES[c.status] }) },
+        { label: 'Dates', render: c => `<span class="nowrap">${formatDateRange(c.startsAt, c.endsAt)}</span>` },
+        { label: 'Progress', render: progressCell },
+        { label: 'Budget used', render: budgetCell },
+      ],
+      rows: items,
+      rowClass: () => 'is-link',
+      rowAttrs: c => `data-action="go" data-href="${href('/admin/challenges/' + c.id)}"`,
+    }) : EmptyState({ title: 'No challenges', text: 'No challenge has this status.' }));
+}
+
+/* ----- US-07, US-20: Create or edit a challenge (admin) -------------------- */
+function ChallengeFormScreen({ data, params }) {
+  const editing = params.id ? findChallenge(data, params.id) : null;
+  if (params.id && !editing) return NotFoundScreen({ role: 'admin' });
+  const c = editing || {
+    title: '', description: '', instructions: '', campaignDescription: '', completionMethod: 'survey', questions: [null],
+    frequency: 'once', donationKind: 'perCompletion', goal: null, goalAmount: null, amountPerCompletion: null, budget: null,
+    points: 10, startsAt: isoDay(TODAY_DAY + 7), endsAt: isoDay(TODAY_DAY + 37), organizationId: data.organizations.items[0].id,
+    isGroupChallenge: false, groupSize: 5, groupForming: 'random', progress: { completions: 0 },
+  };
+  const locked = editing && editing.progress.completions > 0;
+  /* Groups of a running group challenge are fixed: show them, read-only. */
+  const existingGroups = editing && editing.isGroupChallenge ? data.groups[editing.id] || null : null;
+  const lockAttr = locked ? ' disabled data-locked' : '';
+  const euros = m => m ? (m.amount / 100) : '';
+  const radio = (name, value, label, checked, extra = '') => `<label><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}${extra}>${label}</label>`;
+  const employees = data.members.items;
+  return PageHeader({
+      title: editing ? `Edit “${editing.title}”` : 'New challenge',
+      subtitle: editing ? 'Changes are visible to employees at once and sync to the company calendar.' : 'The challenge appears for your employees and in the company calendar as soon as you create it.',
+      back: editing ? { label: editing.title, href: href('/admin/challenges/' + editing.id) } : { label: 'All challenges', href: href('/admin/challenges') },
+    })
+    + `<form class="form" data-submit="${editing ? 'challenge-edit' : 'challenge-create'}"${editing ? ` data-id="${editing.id}"` : ''}>
+      ${locked ? Notice({ tone: 'warning', icon: 'lock', text: `<p>${editing.isGroupChallenge ? 'Groups' : 'Employees'} completed this challenge ${plural(editing.progress.completions, 'time', 'times')} already, so how it is completed, the survey questions, ${editing.isGroupChallenge ? 'the donation, and the groups' : 'and the donation'} can no longer be changed.</p>` }) : ''}
+      ${Card({ title: 'Basics', body: `<div class="form">
+        ${Field({ label: 'Title', id: 'f-title', control: `<input id="f-title" type="text" name="title" value="${esc(c.title)}" placeholder="Cycle to work" required>` })}
+        ${Field({ label: 'Description', id: 'f-description', control: `<textarea id="f-description" name="description" placeholder="What is the challenge about?" required>${esc(c.description)}</textarea>` })}
+        ${Field({ label: 'Instructions', id: 'f-instructions', hint: 'How employees complete it, step by step.', control: `<textarea id="f-instructions" name="instructions" placeholder="Take a photo of…" required>${esc(c.instructions)}</textarea>` })}
+        ${Field({ label: 'Campaign description', id: 'f-campaign', hint: 'Explain what the donation is for, and any bonus for employees, such as a day off when a goal is reached.', control: `<textarea id="f-campaign" name="campaignDescription" placeholder="Every ride adds money for…">${esc(c.campaignDescription)}</textarea>` })}
+      </div>` })}
+      ${Card({ title: 'How it is completed', body: `<div class="form">
+        <div class="inline-choices">${radio('completionMethod', 'survey', 'A survey', c.completionMethod === 'survey', lockAttr)}${radio('completionMethod', 'photo', 'A photo as proof', c.completionMethod === 'photo', lockAttr)}</div>
+        <div data-show-when="completionMethod=survey" class="stack">
+          <div data-question-list class="stack">${(c.questions.length ? c.questions : [null]).map(q => QuestionEditorRow({ question: q, locked })).join('')}</div>
+          ${locked ? '' : `<div>${Button({ label: 'Add question', icon: 'plus', action: 'add-question', small: true })}</div>`}
+        </div>
+        <p data-show-when="completionMethod=photo" class="small muted">Employees upload a photo. It counts at once.</p>
+        ${Field({ label: 'How often one employee may complete it', id: 'f-frequency', control: `<select id="f-frequency" name="frequency">${Object.entries(FREQUENCY_LABELS).map(([v, l]) => `<option value="${v}"${v === c.frequency ? ' selected' : ''}>${l}</option>`).join('')}</select>`, hint: 'For example, “Once a day” for cycling to work every morning.' })}
+      </div>` })}
+      ${Card({ title: 'Donation and points', body: `<div class="form">
+        ${Field({ label: 'Organization that receives the donation', id: 'f-org', control: `<select id="f-org" name="organizationId"${lockAttr}>${data.organizations.items.map(o => `<option value="${o.id}"${o.id === c.organizationId ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select>` })}
+        <fieldset><legend>Kind of donation</legend><div class="choice-list">
+          <label class="choice"><input type="radio" name="donationKind" value="goal"${c.donationKind === 'goal' ? ' checked' : ''}${lockAttr}><span><span class="choice__title">A fixed amount when a goal is reached</span><br><span class="choice__text">If the goal number of completions is reached by the end, the company donates the amount. Otherwise nothing.</span></span></label>
+          <label class="choice"><input type="radio" name="donationKind" value="perCompletion"${c.donationKind === 'perCompletion' ? ' checked' : ''}${lockAttr}><span><span class="choice__title">An amount per completion, up to a budget</span><br><span class="choice__text">Every completion adds the amount until the budget is used up.</span></span></label>
+        </div></fieldset>
+        <div class="form-grid" data-show-when="donationKind=goal">
+          ${Field({ label: 'Goal (completions)', id: 'f-goal', control: `<input id="f-goal" type="number" min="1" name="goal" value="${c.goal ?? ''}" placeholder="200" required${lockAttr}>` })}
+          ${Field({ label: 'Amount when reached (€)', id: 'f-goal-amount', control: `<input id="f-goal-amount" type="number" min="1" name="goalAmount" value="${euros(c.goalAmount)}" placeholder="3000" required${lockAttr}>` })}
+        </div>
+        <div class="form-grid" data-show-when="donationKind=perCompletion">
+          ${Field({ label: 'Amount per completion (€)', id: 'f-amount', control: `<input id="f-amount" type="number" min="0.5" step="0.5" name="amountPerCompletion" value="${euros(c.amountPerCompletion)}" placeholder="1" required${lockAttr}>` })}
+          ${Field({ label: 'Budget (€)', id: 'f-budget', control: `<input id="f-budget" type="number" min="1" name="budget" value="${euros(c.budget)}" placeholder="2000" required${lockAttr}>` })}
+        </div>
+        ${Field({ label: 'Points per completion', id: 'f-points', control: `<input id="f-points" type="number" min="1" name="points" value="${c.points}" required style="max-width:160px">` })}
+      </div>` })}
+      ${Card({ title: 'When', body: `<div class="form-grid">
+        ${Field({ label: 'Starts', id: 'f-start', control: `<input id="f-start" type="date" name="startsAt" value="${c.startsAt.slice(0, 10)}" required>` })}
+        ${Field({ label: 'Ends', id: 'f-end', control: `<input id="f-end" type="date" name="endsAt" value="${c.endsAt.slice(0, 10)}" required>` })}
+      </div>` })}
+      ${Card({ title: 'Group challenge', body: `<div class="form">
+        <label class="switch"><input type="checkbox" name="isGroupChallenge"${c.isGroupChallenge ? ' checked' : ''}${lockAttr}> This is a group challenge</label>
+        ${existingGroups ? `<div class="stack">
+          ${Notice({ icon: 'lock', text: `<p>The groups were formed ${c.groupForming === 'manual' ? 'by hand' : 'at random'} when the challenge started: ${plural(existingGroups.items.length, 'group', 'groups')} of ${c.groupSize}. They can no longer be changed.</p>` })}
+          ${GroupsPreview({ names: existingGroups.items.flatMap(g => g.memberIds.map(id => findMember(data, id).name)), groupSize: c.groupSize })}
+        </div>` : `<div data-show-when="isGroupChallenge" class="stack">
+          ${Notice({ text: '<p>Every member of a group must complete the challenge for the group to complete it. The points are split equally among the members of the group. The groups are formed from all employees.</p>' })}
+          ${Field({ label: 'Group size', id: 'f-group-size', hint: 'At least 5, so that group results stay anonymous.', control: `<input id="f-group-size" type="number" min="5" name="groupSize" value="${c.groupSize || 5}" required style="max-width:160px" data-change="group-size">` })}
+          <div class="inline-choices">${radio('groupForming', 'random', 'Form the groups at random', c.groupForming !== 'manual')}${radio('groupForming', 'manual', 'Form the groups by hand', c.groupForming === 'manual')}</div>
+          <div data-show-when="groupForming=random">
+            <div data-groups-preview>${GroupsPreview({ names: shuffleInPlace(employees.map(m => m.name), mulberry32(7)), groupSize: c.groupSize || 5 })}</div>
+            ${Button({ label: 'Shuffle again', action: 'shuffle-groups', small: true })}
+          </div>
+          <div data-show-when="groupForming=manual" class="stack">
+            <input type="search" placeholder="Search by name" aria-label="Search employees" data-input="filter-rows" style="max-width:360px">
+            <div data-groups-manual>${ManualGroupsTable({ employees, groupSize: c.groupSize || 5 })}</div>
+          </div>
+        </div>`}
+      </div>` })}
+      <div class="row">${Button({ label: editing ? 'Save changes' : 'Create challenge', variant: 'primary', type: 'submit' })}${Button({ label: 'Cancel', href: editing ? href('/admin/challenges/' + editing.id) : href('/admin/challenges'), variant: 'ghost' })}</div>
+    </form>`;
+}
+
+/* ----- US-08, US-09, US-17, US-20: One challenge (admin) ------------------- */
+function AdminChallengeScreen({ data, params }) {
+  const c = findChallenge(data, params.id);
+  if (!c) return NotFoundScreen({ role: 'admin' });
+  const org = findOrganization(data, c.organizationId);
+  const r = data.adminResults.challenges[c.id];
+  const feedback = data.feedback.items.filter(f => f.challengeId === c.id);
+  const canManage = c.status === 'active' || c.status === 'scheduled';
+  const actions = canManage
+    ? Button({ label: 'Edit', href: href('/admin/challenges/' + c.id + '/edit') })
+      + (c.status === 'active' ? Button({ label: 'End early', action: 'open-modal', attrs: `data-modal="end-challenge" data-id="${c.id}"` }) : '')
+      + Button({ label: 'Cancel challenge', variant: 'danger', action: 'open-modal', attrs: `data-modal="cancel-challenge" data-id="${c.id}"` })
+    : '';
+  const groups = data.groups[c.id];
+  return PageHeader({
+      title: c.title,
+      subtitle: `${Badge({ text: STATUS_LABELS[c.status], tone: STATUS_TONES[c.status] })} for <strong>${esc(org.name)}</strong> · ${formatDateRange(c.startsAt, c.endsAt)}`,
+      back: { label: 'All challenges', href: href('/admin/challenges') },
+      actions,
+    })
+    + `<div class="stack">
+      ${ChallengeBadges({ challenge: c, showStatus: false })}
+      <div class="layout-2"><div>${Card({ title: 'Progress', body: ChallengeProgress({ challenge: c, organization: org }) })}</div>
+      <div>${Card({ title: 'Settings', body: `<dl class="key-values">
+          <dt>Completed by</dt><dd>${c.completionMethod === 'survey' ? `Survey (${plural(c.questions.length, 'question', 'questions')})` : 'Photo as proof'}</dd>
+          <dt>How often</dt><dd>${FREQUENCY_LABELS[c.frequency]}</dd>
+          <dt>Points</dt><dd>${formatNumber(c.points)} per completion</dd>
+          <dt>Donation</dt><dd>${c.donationKind === 'goal' ? `${formatMoney(c.goalAmount)} at ${formatNumber(c.goal)} completions` : `${formatMoney(c.amountPerCompletion)} per completion, budget ${formatMoney(c.budget)}`}</dd>
+          ${c.isGroupChallenge ? `<dt>Groups</dt><dd>${groups ? plural(groups.items.length, 'group', 'groups') : 'Formed when it starts'} of ${c.groupSize}, formed ${c.groupForming === 'manual' ? 'by hand' : 'at random'}</dd>` : ''}
+        </dl>` })}</div></div>
+    </div>
+    <section class="section"><h2>Results</h2>
+      <div class="stats">
+        ${StatTile({ label: 'Participants', value: formatNumber(r.participants) })}
+        ${StatTile({ label: 'Completions', value: formatNumber(r.completions), hint: c.isGroupChallenge ? 'Completions of single members' : null })}
+        ${StatTile({ label: 'Donated', value: formatMoney(r.donated), hint: r.donated.amount ? 'Paid out' : c.status !== 'active' ? null : c.donationKind === 'goal' && !c.progress.goalReached ? `${formatMoney(c.goalAmount)} if the goal is reached` : `${formatMoney(c.progress.pledged)} when it ends` })}
+      </div>
+      ${c.isGroupChallenge
+        ? AdminResultTables({ data, results: { ...r, namedEmployees: null }, showAll: false, showAllHref: () => '' })
+        : AdminResultTables({ data, results: r, showAll: params.named === 'all', showAllHref: all => href('/admin/challenges/' + c.id, all ? { named: 'all' } : {}) })}
+      ${groups ? `<h3 style="margin-top:var(--space-5)">Groups</h3>
+        <div class="stats">
+          ${StatTile({ label: 'Groups', value: formatNumber(groups.items.length), hint: `${c.groupSize} members each` })}
+          ${StatTile({ label: 'Group completions', value: formatNumber(c.progress.completions) })}
+          ${StatTile({ label: 'Groups that completed it at least once', value: formatNumber(groups.items.filter(g => g.completions > 0).length) })}
+        </div>
+        <p class="small muted" style="margin-top:var(--space-2)">Results of single groups are not shown: a group completes only when all its members do, so a group's result would show each member's result.</p>` : ''}
+    </section>
+    <section class="section"><h2>Feedback</h2>${FeedbackList({ items: feedback })}</section>`;
+}
+
+/* Results per department and of the employees who show them (US-09). */
+function AdminResultTables({ data, results, showAll, showAllHref }) {
+  const departments = data.company.hasDepartments ? `<h3 style="margin-top:var(--space-5)">Per department</h3>${Table({
+    columns: [
+      { label: 'Department', render: d => esc(d.name) },
+      { label: 'Employees', num: true, render: d => formatNumber(d.memberCount) },
+      { label: 'Participants', num: true, render: d => d.statsHidden ? '<span class="muted">Hidden</span>' : formatNumber(d.participants) },
+      { label: 'Completions', num: true, render: d => d.statsHidden ? '<span class="muted">Hidden</span>' : formatNumber(d.completions) },
+      { label: 'Donated', num: true, render: d => d.statsHidden ? '<span class="muted">Hidden</span>' : formatMoney(d.donated) },
+    ],
+    rows: results.departments.items,
+  })}<p class="small muted">Departments with fewer than 5 employees are hidden.</p>` : '';
+  if (!results.namedEmployees) {
+    return departments + `<h3 style="margin-top:var(--space-5)">Employees who show you their results</h3>
+      <p class="muted">Not shown for a group challenge: a group completes only when all its members do, so one member's result would show the result of the whole group.</p>`;
+  }
+  const named = results.namedEmployees.items;
+  return departments + `<h3 style="margin-top:var(--space-5)">Employees who show you their results</h3>
+    ${named.length ? Table({
+      columns: [
+        { label: 'Name', render: n => esc(n.name) },
+        ...(data.company.hasDepartments ? [{ label: 'Department', render: n => esc(n.departmentName || '–') }] : []),
+        { label: 'Completions', num: true, render: n => formatNumber(n.completions) },
+        { label: 'Points', num: true, render: n => formatNumber(n.points) },
+        { label: 'Contributed', num: true, render: n => formatMoney(n.contributed) },
+      ],
+      rows: showAll ? named : named.slice(0, 15),
+    }) : '<p class="muted">Nobody who took part shows you their results.</p>'}
+    <p class="small muted">${named.length > 15 ? (showAll ? `All ${formatNumber(named.length)}. <a href="${showAllHref(false)}">Show the top 15</a>. ` : `Showing the top 15 of ${formatNumber(named.length)}. <a href="${showAllHref(true)}">Show all ${formatNumber(named.length)}</a>. `) : ''}Everyone else is counted in the totals but not listed by name.</p>`;
+}
+
+function FeedbackList({ items }) {
+  if (!items.length) return '<p class="muted">No feedback yet.</p>';
+  return `<div class="stack">${items.map(f => `<div class="card card--tight"><div class="row row--between"><span>${'★'.repeat(f.rating)}<span class="muted">${'★'.repeat(5 - f.rating)}</span></span><span class="small muted">${formatDate(f.createdAt)}</span></div><p style="margin:var(--space-2) 0 0">${esc(f.text)}</p></div>`).join('')}</div>
+    <p class="small muted" style="margin-top:var(--space-2)">Feedback is anonymous: it never shows who wrote it.</p>`;
+}
+
+/* ----- US-09, US-16: Results of the company (admin) ------------------------ */
+function AdminResultsScreen({ data, params }) {
+  const r = data.adminResults.company;
+  return PageHeader({
+      title: 'Results',
+      subtitle: `What the employees of ${esc(data.company.name)} achieved in all challenges.`,
+      actions: Button({ label: 'Share our impact', icon: 'share', variant: 'primary', action: 'open-modal', attrs: 'data-modal="share" data-subject="company"' }),
+    })
+    + `<div class="stats">
+      ${StatTile({ label: 'Employees', value: formatNumber(data.company.employeeCount) })}
+      ${StatTile({ label: 'Participants', value: formatNumber(r.participants), hint: 'Took part in at least one challenge' })}
+      ${StatTile({ label: 'Completions', value: formatNumber(r.completions) })}
+      ${StatTile({ label: 'Total donated', value: formatMoney(r.donated), hint: 'Paid out to organizations' })}
+      ${StatTile({ label: 'Contributed so far', value: formatMoney(r.contributed), hint: 'Including challenges still running' })}
+    </div>`
+    + AdminResultTables({ data, results: data.adminResults, showAll: params.named === 'all', showAllHref: all => href('/admin/results', all ? { named: 'all' } : {}) });
+}
+
+/* ----- US-21: Donations (admin) -------------------------------------------- */
+function DonationsScreen({ data }) {
+  const items = data.donations.items;
+  const total = status => ({ amount: sum(items.filter(d => d.status === status).map(d => d.amount.amount)) });
+  return PageHeader({ title: 'Donations', subtitle: `Where the money of ${esc(data.company.name)} went.` })
+    + `<div class="stats" style="margin-bottom:var(--space-5)">
+      ${StatTile({ label: 'Paid out', value: formatMoney(total('paidOut')) })}
+      ${StatTile({ label: 'Pending', value: formatMoney(total('pending')), hint: 'Paid out when the challenge ends' })}
+    </div>`
+    + Table({
+      columns: [
+        { label: 'Organization', render: d => `<strong>${esc(findOrganization(data, d.organizationId).name)}</strong>` },
+        { label: 'Challenge', render: d => `<a href="${href('/admin/challenges/' + d.challengeId)}">${esc(findChallenge(data, d.challengeId).title)}</a>` },
+        { label: 'Amount', num: true, render: d => formatMoney(d.amount) },
+        { label: 'Status', render: d => d.status === 'paidOut' ? Badge({ text: `Paid out ${formatDate(d.paidOutAt)}`, tone: 'success' }) : Badge({ text: 'Pending', tone: 'warning' }) },
+      ],
+      rows: items,
+    })
+    + '<p class="small muted" style="margin-top:var(--space-2)">A pending amount grows with every completion until the challenge ends. Challenges that missed their goal donate nothing and are not listed.</p>';
+}
+
+/* ----- US-17: Feedback on all challenges (admin) --------------------------- */
+function AdminFeedbackScreen({ data }) {
+  const byChallenge = data.challenges.items.map(c => ({ c, items: data.feedback.items.filter(f => f.challengeId === c.id) })).filter(x => x.items.length);
+  return PageHeader({ title: 'Feedback', subtitle: 'What employees say about your challenges. Feedback never shows who wrote it.' })
+    + (byChallenge.length ? byChallenge.map(({ c, items }) => {
+      const avg = sum(items.map(f => f.rating)) / items.length;
+      return `<section class="section"><div class="row row--between"><h2><a href="${href('/admin/challenges/' + c.id)}">${esc(c.title)}</a></h2><span class="muted small">${plural(items.length, 'answer', 'answers')} · average ${avg.toFixed(1)} / 5</span></div>${FeedbackList({ items })}</section>`;
+    }).join('') : EmptyState({ title: 'No feedback yet', text: 'Employees can give feedback after they take part in a challenge.' }));
+}
+
+/* ----- People tabs (admin) ------------------------------------------------- */
+function PeopleTabs({ active }) {
+  return Tabs({ items: [
+    { label: 'Members', href: href('/admin/members'), active: active === 'members' },
+    { label: 'Departments', href: href('/admin/departments'), active: active === 'departments' },
+    { label: 'Invite links', href: href('/admin/invites'), active: active === 'invites' },
+  ] });
+}
+
+/* ----- US-23: Manage members (admin) --------------------------------------- */
+function MembersScreen({ data }) {
+  const deptName = id => id ? data.departments.items.find(d => d.id === id).name : '–';
+  return PageHeader({ title: 'People', subtitle: `${plural(data.company.employeeCount, 'member', 'members')} of ${esc(sentence(data.company.name))}`, actions: Button({ label: 'Invite employees', icon: 'plus', variant: 'primary', href: href('/admin/invites') }) })
+    + PeopleTabs({ active: 'members' })
+    + `<div class="row" style="margin-bottom:var(--space-3)"><input type="search" placeholder="Search by name or email" aria-label="Search members" data-input="filter-rows" style="max-width:360px"></div>`
+    + Table({
+      columns: [
+        { label: 'Name', render: m => `<span class="person">${Avatar({ name: m.name, small: true })}${esc(m.name)}</span>` },
+        { label: 'Work email', render: m => esc(m.email) },
+        ...(data.company.hasDepartments ? [{ label: 'Department', render: m => esc(deptName(m.departmentId)) }] : []),
+        { label: 'Joined', render: m => `<span class="nowrap">${formatDate(m.joinedAt)}</span>` },
+        { label: '', num: true, render: m => Button({ label: 'Remove', variant: 'danger', small: true, action: 'open-modal', attrs: `data-modal="remove-member" data-id="${m.id}"` }) },
+      ],
+      rows: data.members.items,
+      rowAttrs: m => `data-search="${esc((m.name + ' ' + m.email).toLowerCase())}"`,
+    });
+}
+
+/* ----- US-18: Departments (admin) ------------------------------------------ */
+function DepartmentsScreen({ data }) {
+  const depts = data.departments.items;
+  const options = sel => `<option value=""${sel ? '' : ' selected'}>No department</option>` + depts.map(d => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
+  const assigned = sum(depts.map(d => d.memberCount));
+  return PageHeader({ title: 'People', subtitle: 'Departments are used to compare leaderboards and impact. A challenge is always for the whole company.' })
+    + PeopleTabs({ active: 'departments' })
+    + `<div class="layout-2"><div class="stack">
+      ${depts.length ? Table({
+        columns: [
+          { label: 'Department', render: d => `<strong>${esc(d.name)}</strong>` },
+          { label: 'Employees', num: true, render: d => formatNumber(d.memberCount) },
+          { label: '', render: d => d.statsHidden ? Badge({ text: 'Fewer than 5: statistics hidden', tone: 'warning' }) : '' },
+        ],
+        rows: depts,
+      }) + `<p class="small muted">${plural(data.company.employeeCount - assigned, 'employee is', 'employees are')} in no department.</p>`
+        : EmptyState({ title: 'No departments yet', text: 'Create departments such as Sales or Development, then put your employees into them.' })}
+      <h2 style="margin-top:var(--space-5)">Put employees into departments</h2>
+      <input type="search" placeholder="Search by name" aria-label="Search employees" data-input="filter-rows" style="max-width:360px">
+      ${Table({
+        columns: [
+          { label: 'Employee', render: m => esc(m.name) },
+          { label: 'Department', render: m => `<select aria-label="Department of ${esc(m.name)}" data-change="move-member" data-name="${esc(m.name)}" style="max-width:220px">${options(m.departmentId)}</select>` },
+        ],
+        rows: data.members.items,
+        rowAttrs: m => `data-search="${esc(m.name.toLowerCase())}"`,
+      })}
+    </div><div>
+      ${Card({ title: 'New department', body: `<form class="form" data-submit="department-create">${Field({ label: 'Name', id: 'd-name', control: '<input id="d-name" type="text" name="name" placeholder="Marketing" required>' })}${Button({ label: 'Create department', variant: 'primary', type: 'submit' })}</form>` })}
+    </div></div>`;
+}
+
+/* ----- US-06: Invite links (admin) ----------------------------------------- */
+function InvitesScreen({ data }) {
+  const tone = { active: 'success', expired: '', revoked: 'danger' };
+  return PageHeader({ title: 'People', subtitle: 'Invite your employees with a link. Only people with the link can join, until it expires or its uses run out.' })
+    + PeopleTabs({ active: 'invites' })
+    + `<div class="layout-2"><div>
+      ${Table({
+        columns: [
+          { label: 'Link', render: l => `<code>${esc(l.code)}</code><br><span class="small muted">Created ${formatDate(l.createdAt)}</span>` },
+          { label: 'Expires', render: l => `<span class="nowrap">${formatDate(l.expiresAt)}</span>` },
+          { label: 'Used', num: true, render: l => `${formatNumber(l.uses)} / ${formatNumber(l.maxUses)}` },
+          { label: 'Status', render: l => Badge({ text: l.status[0].toUpperCase() + l.status.slice(1), tone: tone[l.status] }) },
+          { label: '', num: true, render: l => l.status === 'active' ? Button({ label: 'Copy', small: true, action: 'copy', attrs: `data-copy="${l.url}"` }) + ' ' + Button({ label: 'Revoke', small: true, variant: 'danger', action: 'open-modal', attrs: `data-modal="revoke-invite" data-id="${l.id}"` }) : '' },
+        ],
+        rows: data.inviteLinks.items,
+      })}
+    </div><div>
+      ${Card({ title: 'New invite link', body: `<form class="form" data-submit="invite-create">
+        ${Field({ label: 'Expires on', id: 'i-expires', control: `<input id="i-expires" type="date" name="expires" value="${isoDay(TODAY_DAY + 1)}" min="${isoDay(TODAY_DAY + 1)}" required>` })}
+        ${Field({ label: 'Use limit', id: 'i-uses', hint: 'How many people can join with it.', control: '<input id="i-uses" type="number" name="uses" min="1" value="25" required>' })}
+        ${Button({ label: 'Create link', variant: 'primary', type: 'submit' })}
+      </form>` })}
+    </div></div>`;
+}
+
+/* ----- US-10: Company calendar (admin) ------------------------------------- */
+function CalendarSyncScreen({ data }) {
+  const cal = data.calendar;
+  const synced = data.challenges.items.filter(c => c.status !== 'cancelled');
+  return PageHeader({ title: 'Company calendar', subtitle: 'Your challenges appear in a shared Google Calendar, so that employees who do not use Mi also know about them.' })
+    + `<div class="layout-2"><div class="stack">
+      ${Card({ title: 'Google Calendar', body: `${Notice({ tone: 'success', icon: 'check', text: `<p>Connected to <strong>${esc(cal.name)}</strong>. Last synced ${formatDate(cal.lastSyncedAt)} at ${cal.lastSyncedAt.slice(11, 16)} UTC.</p>` })}
+        <div style="margin-top:var(--space-4)"><label class="switch"><input type="checkbox" checked data-change="toast" data-message-on="New and changed challenges sync automatically again." data-message-off="Automatic sync is off. New challenges are not added to the calendar."> Add new challenges automatically, as soon as they are created</label></div>
+        <h3 style="margin-top:var(--space-5)">Share the calendar</h3>
+        <p class="small muted">Anyone with this link can see the challenges in the calendar: titles and dates only, never results.</p>
+        <div class="copy-field"><input type="text" readonly value="${esc(cal.shareUrl)}" aria-label="Calendar link">${Button({ label: 'Copy', icon: 'copy', action: 'copy', attrs: `data-copy="${esc(cal.shareUrl)}"` })}</div>`,
+        footer: Button({ label: 'Disconnect', variant: 'danger', action: 'toast', attrs: 'data-message="Mockup: disconnecting is not shown. The calendar stays connected."' }) })}
+    </div><div>
+      ${Card({ title: 'In the calendar', body: `<ul class="agenda" style="margin:0">${synced.map(c => `<li><a href="${href('/admin/challenges/' + c.id)}"><span class="agenda__swatch" style="background:${challengeColor(data, c.id)}"></span><span><strong>${esc(c.title)}</strong><br><span class="muted">${formatDateRange(c.startsAt, c.endsAt)}</span></span></a></li>`).join('')}</ul>` })}
+    </div></div>`;
+}
+
+/* ----- Not found ----------------------------------------------------------- */
+function NotFoundScreen({ role }) {
+  return EmptyState({ title: 'Page not found', text: 'This page does not exist in the mockup.', action: Button({ label: 'Go to the start', variant: 'primary', href: href(roleHome(role)) }) });
+}
+
+/* =============================================================================
+   NAVIGATION
+   ROUTES maps each URL hash to its screen. stories lists the user stories of
+   the screen (shown by StoryRefs). chrome: false hides the app header.
+   ========================================================================== */
+const EMPLOYEE_ROLES = ['employee', 'employee-department'];
+const ALL_ROLES = ['employee', 'employee-department', 'admin'];
+const ROUTES = [
+  { path: '/sign-in', screen: SignInScreen, roles: ALL_ROLES, stories: ['US-01'], chrome: false },
+  { path: '/join/:code', screen: JoinScreen, roles: EMPLOYEE_ROLES, stories: ['US-02'], chrome: false },
+  { path: '/welcome', screen: WelcomeScreen, roles: EMPLOYEE_ROLES, stories: ['US-22', 'US-19'], chrome: false },
+  { path: '/challenges', screen: ChallengesScreen, roles: EMPLOYEE_ROLES, stories: ['US-03', 'US-11'] },
+  { path: '/challenges/:id', screen: ChallengeScreen, roles: EMPLOYEE_ROLES, stories: ['US-03', 'US-04', 'US-12'] },
+  { path: '/challenges/:id/done', screen: ChallengeDoneScreen, roles: EMPLOYEE_ROLES, stories: ['US-12', 'US-13', 'US-15'] },
+  { path: '/impact', screen: ImpactScreen, roles: EMPLOYEE_ROLES, stories: ['US-05', 'US-19', 'US-13'] },
+  { path: '/leaderboards', screen: LeaderboardsScreen, roles: EMPLOYEE_ROLES, stories: ['US-14'] },
+  { path: '/feedback', screen: FeedbackScreen, roles: EMPLOYEE_ROLES, stories: ['US-15'] },
+  { path: '/settings', screen: SettingsScreen, roles: EMPLOYEE_ROLES, stories: ['US-19'] },
+  { path: '/admin/challenges', screen: AdminChallengesScreen, roles: ['admin'], stories: ['US-08'] },
+  { path: '/admin/challenges/new', screen: ChallengeFormScreen, roles: ['admin'], stories: ['US-07'] },
+  { path: '/admin/challenges/:id', screen: AdminChallengeScreen, roles: ['admin'], stories: ['US-08', 'US-09', 'US-17', 'US-20'] },
+  { path: '/admin/challenges/:id/edit', screen: ChallengeFormScreen, roles: ['admin'], stories: ['US-20', 'US-07'] },
+  { path: '/admin/results', screen: AdminResultsScreen, roles: ['admin'], stories: ['US-09', 'US-16'] },
+  { path: '/admin/donations', screen: DonationsScreen, roles: ['admin'], stories: ['US-21'] },
+  { path: '/admin/feedback', screen: AdminFeedbackScreen, roles: ['admin'], stories: ['US-17'] },
+  { path: '/admin/members', screen: MembersScreen, roles: ['admin'], stories: ['US-23'] },
+  { path: '/admin/departments', screen: DepartmentsScreen, roles: ['admin'], stories: ['US-18'] },
+  { path: '/admin/invites', screen: InvitesScreen, roles: ['admin'], stories: ['US-06'] },
+  { path: '/admin/calendar', screen: CalendarSyncScreen, roles: ['admin'], stories: ['US-10'] },
+];
+
+/* The current URL state: path, query params, role, company. */
+const STATE = { path: '/sign-in', params: {}, role: DEFAULT_ROLE, company: DEFAULT_COMPANY };
+
+function roleHome(role) { return ROLES[role].isAdmin ? '/admin/challenges' : '/challenges'; }
+
+/* A link to a path in the current scenario. */
+function href(path, params = {}) {
+  const q = new URLSearchParams();
+  q.set('role', STATE.role);
+  q.set('company', STATE.company);
+  Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') q.set(k, v); });
+  return '#' + path + '?' + q.toString();
+}
+function navigate(path, params) { location.hash = href(path, params).slice(1); }
+
+function parseHash() {
+  const [path, query = ''] = location.hash.slice(1).split('?');
+  return { path: decodeURIComponent(path || ''), params: Object.fromEntries(new URLSearchParams(query)) };
+}
+function matchRoute(path) {
+  for (const route of ROUTES) {
+    const a = route.path.split('/'), b = path.split('/');
+    if (a.length !== b.length) continue;
+    const params = {};
+    if (a.every((seg, i) => seg.startsWith(':') ? (params[seg.slice(1)] = b[i], true) : seg === b[i])) return { route, params };
+  }
+  return null;
+}
+
+function render() {
+  const { path, params } = parseHash();
+  let company = DATA[params.company] ? params.company : DEFAULT_COMPANY;
+  let role = ROLES[params.role] ? params.role : DEFAULT_ROLE;
+  if (role === 'employee-department' && !DATA[company].company.hasDepartments) role = 'employee';
+  const match = path ? matchRoute(path) : null;
+  const fixedPath = !path ? '/sign-in' : match && !match.route.roles.includes(role) ? roleHome(role) : path;
+  if (params.company !== company || params.role !== role || fixedPath !== path) {
+    STATE.role = role; STATE.company = company;
+    const { role: _r, company: _c, ...rest } = params;
+    location.replace(href(fixedPath, fixedPath === path ? rest : {}));
+    return;
+  }
+  const pathChanged = STATE.path !== path;
+  Object.assign(STATE, { path, params, role, company });
+  const data = DATA[company];
+  const viewer = data.viewers[role];
+  const props = { data, role, viewer, params: { ...params, ...(match ? match.params : {}) } };
+  const screen = match ? match.route.screen(props) : NotFoundScreen({ role });
+  const stories = match ? match.route.stories : [];
+  const chrome = !match || match.route.chrome !== false;
+  document.getElementById('app').innerHTML =
+    PreviewControls({ role, company, path, stories })
+    + (chrome ? AppHeader({ role, viewer, company: data.company, path }) : '')
+    + `<main class="page">${screen}</main>`;
+  closeModal();
+  document.querySelectorAll('form').forEach(updateConditionalFields);
+  document.title = 'Mi mockup: ' + (document.querySelector('h1') ? document.querySelector('h1').textContent : 'Mi');
+  if (pathChanged) window.scrollTo(0, 0);
+}
+
+/* ----- Modal and toast ----------------------------------------------------- */
+function currentProps() {
+  const data = DATA[STATE.company];
+  return { data, role: STATE.role, viewer: data.viewers[STATE.role], params: STATE.params };
+}
+function openModal(name, args) {
+  const m = MODALS[name]({ ...currentProps(), args });
+  document.getElementById('modal-root').innerHTML = `<div class="modal-backdrop" data-action="backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal__header"><h2 id="modal-title">${esc(m.title)}</h2>${Button({ label: 'Close', icon: 'close', action: 'close-modal', variant: 'ghost', small: true, attrs: 'aria-label="Close"' })}</div>
+    ${m.body}<div class="modal__actions">${m.actions}</div></div></div>`;
+  document.querySelectorAll('#modal-root form').forEach(updateConditionalFields);
+  const focusable = document.querySelector('#modal-root .modal__actions .btn:last-child');
+  if (focusable) focusable.focus();
+}
+function closeModal() { document.getElementById('modal-root').innerHTML = ''; }
+function showToast(message, tone) {
+  const root = document.getElementById('toast-root');
+  const el = document.createElement('div');
+  el.className = 'toast' + (tone === 'error' ? ' toast--error' : '');
+  el.innerHTML = Icon(tone === 'error' ? 'warning' : 'check') + `<span>${esc(message)}</span>`;
+  root.appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+/* Shows or hides parts of a form that depend on another field:
+   data-show-when="name=value" or data-show-when="checkboxName". Hidden
+   inputs are disabled so that they are not required. */
+function updateConditionalFields(form) {
+  form.querySelectorAll('[data-show-when]').forEach(el => {
+    const [name, value] = el.dataset.showWhen.split('=');
+    const field = form.elements[name];
+    let on;
+    if (!field) on = false;
+    else if (value === undefined) on = field.checked;
+    else on = (field.value !== undefined ? field.value : '') === value;
+    el.hidden = !on;
+  });
+  form.querySelectorAll('input, select, textarea').forEach(input => {
+    if (input.hasAttribute('data-locked')) return;
+    if (input.name === 'questionOptions' && input.hidden) { input.disabled = true; return; }
+    input.disabled = !!input.closest('[data-show-when][hidden]');
+  });
+}
+
+/* ----- Actions: clicks on [data-action] ------------------------------------ */
+const ACTIONS = {
+  'sign-in': () => navigate(roleHome(STATE.role)),
+  'go': el => { location.hash = el.dataset.href.slice(1); },
+  'open-modal': el => openModal(el.dataset.modal, { ...el.dataset }),
+  'close-modal': () => closeModal(),
+  'backdrop': (el, event) => { if (event.target === el) closeModal(); },
+  'toast': el => {
+    showToast(el.dataset.message);
+    if (el.dataset.close) closeModal();
+    if (el.dataset.navigate) navigate(el.dataset.navigate);
+  },
+  'copy': el => {
+    const text = el.dataset.copy;
+    try { if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {}); } catch (e) { /* not available on file:// in some browsers */ }
+    showToast('Copied to the clipboard.');
+  },
+  'share-to': el => {
+    const network = el.dataset.network;
+    closeModal();
+    showToast(network === 'copy' ? 'The text was copied. Paste it wherever you like.' : `Shared on ${network}.`);
+  },
+  'add-question': el => {
+    const listEl = el.closest('form').querySelector('[data-question-list]');
+    listEl.insertAdjacentHTML('beforeend', QuestionEditorRow({ question: null }));
+  },
+  'remove-question': el => {
+    const listEl = el.closest('[data-question-list]');
+    if (listEl.querySelectorAll('[data-question]').length > 1) el.closest('[data-question]').remove();
+    else showToast('A survey needs at least one question.', 'error');
+  },
+  'shuffle-groups': el => {
+    const form = el.closest('form');
+    const names = DATA[STATE.company].members.items.map(m => m.name);
+    shuffleInPlace(names, Math.random);
+    form.querySelector('[data-groups-preview]').innerHTML = GroupsPreview({ names, groupSize: Math.max(5, Number(form.elements.groupSize.value) || 5) });
+  },
+};
+
+/* ----- Form submits: form[data-submit] ------------------------------------- */
+const SUBMITS = {
+  'sign-in': () => navigate(roleHome(STATE.role)),
+  'join': () => navigate('/welcome'),
+  'welcome': () => { navigate('/challenges'); showToast('Saved. You can change who sees your results at any time.'); },
+  'visibility': form => {
+    const value = form.elements.resultsVisibility.value;
+    closeModal();
+    showToast(`Saved. Who can see your results: ${VISIBILITY_SHORT[value].toLowerCase()}.`);
+  },
+  'complete-challenge': form => navigate('/challenges/' + form.dataset.id + '/done'),
+  'feedback': form => { showToast(form.dataset.message); form.reset(); },
+  'challenge-create': form => {
+    if (!validDates(form)) return;
+    showToast(`“${form.elements.title.value}” was created and added to the company calendar.`);
+    navigate('/admin/challenges');
+  },
+  'challenge-edit': form => {
+    if (!validDates(form)) return;
+    showToast(`“${form.elements.title.value}” was saved.`);
+    navigate('/admin/challenges/' + form.dataset.id);
+  },
+  'department-create': form => { showToast(`The department “${form.elements.name.value}” was created.`); form.reset(); },
+  'invite-create': form => openModal('invite-created', { expires: form.elements.expires.value, uses: form.elements.uses.value }),
+};
+function validDates(form) {
+  if (form.elements.endsAt.value < form.elements.startsAt.value) {
+    showToast('The challenge cannot end before it starts.', 'error');
+    form.elements.endsAt.focus();
+    return false;
+  }
+  return validGroups(form);
+}
+/* Sizes of the groups formed by hand, read from the group selects. */
+function manualGroupSizes(form) {
+  const selects = [...form.querySelectorAll('[data-manual-group]')];
+  const sizes = Array.from({ length: selects.length ? selects[0].options.length : 0 }, () => 0);
+  selects.forEach(sel => { sizes[sel.selectedIndex] += 1; });
+  return sizes;
+}
+/* A new group challenge needs enough employees, and no group formed by hand
+   may be smaller than the group size. */
+function validGroups(form) {
+  const box = form.elements.isGroupChallenge;
+  const sizeField = form.elements.groupSize;
+  if (!box || !box.checked || !sizeField || sizeField.disabled) return true;
+  const groupSize = Number(sizeField.value);
+  const employees = DATA[STATE.company].members.items.length;
+  if (employees < groupSize) {
+    showToast(`There are only ${employees} employees: choose a group size of at most ${employees}.`, 'error');
+    sizeField.focus();
+    return false;
+  }
+  if (form.elements.groupForming.value === 'manual' && manualGroupSizes(form).some(n => n > 0 && n < groupSize)) {
+    showToast(`Every group needs at least ${groupSize} members. Move people between the groups.`, 'error');
+    return false;
+  }
+  return true;
+}
+
+/* ----- Changes: [data-change] and [data-input] ----------------------------- */
+const CHANGES = {
+  'navigate': el => { location.hash = el.value.slice(1); },
+  'move-member': el => showToast(`${el.dataset.name} moved to ${el.selectedOptions[0].textContent === 'No department' ? 'no department' : el.selectedOptions[0].textContent}.`),
+  'toast': el => showToast(el.checked ? el.dataset.messageOn : el.dataset.messageOff),
+  'question-type': el => {
+    const options = el.closest('[data-question]').querySelector('[name="questionOptions"]');
+    options.hidden = el.value !== 'singleChoice';
+    options.disabled = options.hidden;
+  },
+  'photo-preview': el => {
+    const img = el.parentElement.querySelector('.upload__preview');
+    const file = el.files && el.files[0];
+    if (!file) { img.hidden = true; return; }
+    const reader = new FileReader();
+    reader.onload = () => { img.src = reader.result; img.hidden = false; };
+    reader.readAsDataURL(file);
+  },
+  'share-subject': el => {
+    el.closest('form').querySelectorAll('[data-share-text]').forEach(p => { p.hidden = p.dataset.shareText !== el.value; });
+  },
+  'group-size': el => {
+    const form = el.closest('form');
+    const employees = DATA[STATE.company].members.items;
+    const groupSize = Math.max(5, Number(el.value) || 5);
+    const names = shuffleInPlace(employees.map(m => m.name), Math.random);
+    form.querySelector('[data-groups-preview]').innerHTML = GroupsPreview({ names, groupSize });
+    form.querySelector('[data-groups-manual]').innerHTML = ManualGroupsTable({ employees, groupSize });
+    updateConditionalFields(form);
+  },
+  'manual-group': el => {
+    const form = el.closest('form');
+    const groupSize = Math.max(5, Number(form.elements.groupSize.value) || 5);
+    form.querySelector('[data-groups-summary]').innerHTML = ManualGroupsSummary({ sizes: manualGroupSizes(form), groupSize });
+  },
+  'preview-role': el => switchScenario(el.value, STATE.company),
+  'preview-company': el => switchScenario(STATE.role, el.value),
+};
+const INPUTS = {
+  /* Each screen has at most one searchable table. */
+  'filter-rows': el => {
+    const term = el.value.trim().toLowerCase();
+    document.querySelectorAll('tr[data-search]').forEach(tr => { tr.hidden = term !== '' && !tr.dataset.search.includes(term); });
+  },
+};
+
+document.addEventListener('click', event => {
+  const el = event.target.closest('[data-action]');
+  if (!el) return;
+  if (el.tagName === 'A' && el.getAttribute('href') === '#') event.preventDefault();
+  ACTIONS[el.dataset.action](el, event);
+});
+document.addEventListener('submit', event => {
+  const form = event.target.closest('form[data-submit]');
+  if (!form) return;
+  event.preventDefault();
+  SUBMITS[form.dataset.submit](form);
+});
+document.addEventListener('change', event => {
+  const el = event.target;
+  if (el.dataset && el.dataset.change && CHANGES[el.dataset.change]) CHANGES[el.dataset.change](el);
+  const form = el.closest && el.closest('form');
+  if (form) updateConditionalFields(form);
+});
+document.addEventListener('input', event => {
+  const el = event.target;
+  if (el.dataset && el.dataset.input && INPUTS[el.dataset.input]) INPUTS[el.dataset.input](el);
+});
+document.addEventListener('keydown', event => { if (event.key === 'Escape') closeModal(); });
+window.addEventListener('hashchange', render);
+
+/* =============================================================================
+   MOCKUP ONLY: preview controls and story references.
+   Not part of the app; not rebuilt in the React application.
+   ========================================================================== */
+function PreviewControls({ role, company, path, stories }) {
+  const hasDepartments = DATA[company].company.hasDepartments;
+  const inviteCode = SCENARIO_SEEDS[company].company.inviteCode;
+  return `<div class="preview-bar" role="region" aria-label="Mockup preview controls"><div class="preview-bar__inner">
+    <span class="preview-bar__label">Mockup preview</span>
+    <label>Role <select data-change="preview-role" aria-label="Role">${Object.entries(ROLES).map(([value, r]) => `<option value="${value}"${value === role ? ' selected' : ''}${value === 'employee-department' && !hasDepartments ? ' disabled' : ''}>${r.label}${value === 'employee-department' && !hasDepartments ? ' (needs departments)' : ''}</option>`).join('')}</select></label>
+    <label>Company <select data-change="preview-company" aria-label="Company">${Object.entries(SCENARIO_SEEDS).map(([value, s]) => `<option value="${value}"${value === company ? ' selected' : ''}>${s.label}</option>`).join('')}</select></label>
+    <a href="${href('/sign-in')}">Sign-in screen</a>
+    ${ROLES[role].isAdmin ? '' : `<a href="${href('/join/' + inviteCode)}">Invite link (first time)</a>`}
+    ${StoryRefs({ ids: stories })}
+  </div></div>`;
+}
+
+/* The user stories of the screen; hover or tap one to read it. */
+function StoryRefs({ ids }) {
+  if (!ids.length) return '';
+  return `<span class="story-refs"><span>User stories:</span>${ids.map(id => {
+    const s = USER_STORIES.find(x => x.id === id);
+    return `<span class="story-ref" tabindex="0" aria-describedby="story-${id}">${id}<span class="story-ref__popup" role="tooltip" id="story-${id}"><strong>${s.id} ${esc(s.name)}.</strong><span class="muted">${esc(s.role)}</span><br>${esc(s.text)}</span></span>`;
+  }).join('')}</span>`;
+}
+
+function switchScenario(role, company) {
+  if (role === 'employee-department' && !DATA[company].company.hasDepartments) role = 'employee';
+  const match = matchRoute(STATE.path);
+  const keep = match && match.route.roles.includes(role) && STATE.path !== '/welcome';
+  const { role: _r, company: _c, ...rest } = STATE.params;
+  STATE.role = role; STATE.company = company;
+  /* An invite link belongs to one company: open the new company's link. */
+  const path = keep && match.route.path === '/join/:code' ? '/join/' + SCENARIO_SEEDS[company].company.inviteCode : STATE.path;
+  location.hash = href(keep ? path : roleHome(role), keep ? rest : {}).slice(1);
+}
+
+/* ----- Start ---------------------------------------------------------------- */
+render();
+</script>
+</body>
+</html>
