@@ -55,6 +55,7 @@ Before implementing a feature, read only line 3 of each file (`curl -s https://r
 - `npm test`: all tests, no services needed.
 - `npm run build`: type-check and build into `dist/`.
 - The Stage 1.5 mockup is `mockup/index.html`: open it in a browser from the disk. It is not part of the build or the tests, and its code is not copied into `src/`.
+- To bring the mockup up to date with the user stories, use the `update-mockup-from-user-stories` skill in `.claude/skills/`. Its two subagents are in `.claude/agents/`.
 
 ## Rules for Claude
 
