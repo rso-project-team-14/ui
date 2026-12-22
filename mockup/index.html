@@ -38,7 +38,8 @@
     #/challenges            ChallengesScreen        US-03, US-11
         ?view=list|calendar, ?month=YYYY-MM for the calendar.
         Card or calendar entry -> #/challenges/:id.
-        "Add to my Google Calendar" -> confirm modal -> toast.
+        "Calendar" -> ?view=calendar, "List" -> back to the list.
+        "Sync calendar" below the calendar -> modal (Google or Outlook) -> toast.
     #/challenges/:id        ChallengeScreen         US-03, US-04, US-12
         Details, progress, my group (group challenge), survey or photo form.
         Green "Donate" -> #/challenges/:id/done.
@@ -79,6 +80,8 @@
     #/admin/invites         InvitesScreen           US-06
         Create -> modal with the new link. "Revoke" -> confirm modal -> toast.
     #/admin/calendar        CalendarSyncScreen      US-10
+        "Save" -> the same screen with the chosen calendar -> toast. The choice
+        and the automatic sync are kept until the page is reloaded.
         Copy the share link, automatic sync on/off -> toast.
   App header
     Employee: Challenges, Impact, Leaderboards, Feedback; menu: Settings, Sign out.
@@ -366,6 +369,7 @@ legend { font-weight: 600; font-size: var(--font-size-sm); padding: 0 var(--spac
 .calendar__date { font-size: var(--font-size-xs); font-weight: 700; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; }
 .calendar__event { display: block; font-size: 11px; line-height: 1.3; padding: 1px 5px; border-radius: 4px; color: #fff; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .calendar__more { font-size: 11px; color: var(--color-muted); padding-left: 4px; }
+.calendar-sync { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-4); }
 .calendar-nav { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
 .calendar-nav h2 { margin: 0; min-width: 170px; text-align: center; }
 .agenda { list-style: none; padding: 0; margin: var(--space-4) 0 0; display: grid; gap: var(--space-2); }
@@ -404,7 +408,7 @@ legend { font-weight: 600; font-size: var(--font-size-sm); padding: 0 var(--spac
 @media (max-width: 820px) {
   .layout-2 { grid-template-columns: minmax(0, 1fr); }
   .calendar-nav { flex-wrap: wrap; }
-  .calendar-nav h2 { min-width: 0; }
+  .calendar-nav h2 { order: -1; flex: 1 0 100%; text-align: left; }
   .story-ref { position: static; }
   .story-ref__popup { left: var(--space-3); right: var(--space-3); width: auto; }
   .form-grid { grid-template-columns: 1fr; }
@@ -454,7 +458,7 @@ const USER_STORIES = [
   { id: 'US-03', role: 'Employee', name: 'Browse challenges', text: 'As an employee, I want to see the open challenges of my company in a list or in a calendar view, with their goal, progress, and the organization they support, so that I can choose one.' },
   { id: 'US-04', role: 'Employee', name: 'Complete a challenge', text: 'As an employee, I want to open a challenge and answer its short survey or upload a photo as proof, as often as the challenge allows, and in a group challenge see which members of my group have already completed it, so that my completion counts towards the goal.' },
   { id: 'US-05', role: 'Employee', name: 'See my impact', text: 'As an employee, I want to see the challenges I completed, how much I contributed to their donations, and how much was actually donated, for me, my department, and my whole company, for the last week, month, 6 months, year, or in total, so that I know what my effort achieved.' },
-  { id: 'US-11', role: 'Employee', name: 'Add the company calendar', text: "As an employee, I want a button that adds my company's Google Calendar to my own Google Calendar, so that I see the challenges next to my other events." },
+  { id: 'US-11', role: 'Employee', name: 'Add the company calendar', text: "As an employee, I want a Calendar button that opens a calendar of my company's challenges, with a Sync calendar button below it that connects it to my own Google or Outlook calendar, so that I see the challenges next to my other events." },
   { id: 'US-12', role: 'Employee', name: 'Donate by completing', text: 'As an employee, I want to finish a challenge with a big green Donate button, so that I feel my completion turns into a real donation.' },
   { id: 'US-13', role: 'Employee', name: 'Share my part', text: "As an employee, I want to share on social media my own achievements, my department's, or my company's, such as taking part in a challenge, so that others see what I helped achieve." },
   { id: 'US-14', role: 'Employee', name: 'See the leaderboards', text: 'As an employee, I want to see the all-time leaderboards of the people in my company and in my department, the ranking of the departments by their total points, and the leaderboard of each challenge, also shown by department and, for a group challenge, by group, ranked by points, showing the order and the names only of colleagues who chose to show their results to other employees, so that I am motivated to do more.' },
@@ -465,7 +469,7 @@ const USER_STORIES = [
   { id: 'US-07', role: 'Corporate admin', name: 'Create a challenge', text: 'As a corporate admin, I want to create a challenge with a title, a description, instructions for completing it, how it is completed (a survey or a photo as proof), how often one employee may complete it (once, or again and again, such as cycling to work every morning), the kind of donation (a fixed amount if a goal number of completions is reached by the end, or an amount per completion up to a budget), how many points a completion gives, a validity period, the organization that receives the donation, whether it is a group challenge (then I set the group size and form the groups at random or by hand, every member of a group must complete it, and the points are split equally among the members of the group), and an open campaign description where I can explain what the donation is for and any bonus for employees, such as a day off when a goal is reached, so that my employees can start completing it.' },
   { id: 'US-08', role: 'Corporate admin', name: 'Follow my challenges', text: 'As a corporate admin, I want to see all my challenges with their progress and the budget used, so that I know which ones are working.' },
   { id: 'US-09', role: 'Corporate admin', name: 'See aggregated results', text: 'As a corporate admin, I want to see the number of participants, completions, and the total donated, for the whole company and per department, with the employee names and results of those who chose to show them to me, so that I can report our impact and give prizes while the other employees stay anonymous.' },
-  { id: 'US-10', role: 'Corporate admin', name: 'Share challenges in a calendar', text: 'As a corporate admin, I want my challenges to sync automatically to a Google Calendar that I can share, as soon as they are added, so that employees who do not use the app also know about them.' },
+  { id: 'US-10', role: 'Corporate admin', name: 'Share challenges in a calendar', text: 'As a corporate admin, I want my challenges to sync automatically to a Google or Outlook calendar that I can share, either our existing company calendar or a new one with only these challenges, as soon as they are added, so that employees who do not use the app also know about them.' },
   { id: 'US-16', role: 'Corporate admin', name: 'Share our impact', text: "As a corporate admin, I want a simple way to share my company's impact on social media, so that others see what we achieved." },
   { id: 'US-17', role: 'Corporate admin', name: 'Read challenge feedback', text: 'As a corporate admin, I want to read the feedback on my challenges without employee names, so that I can make the next challenges better.' },
   { id: 'US-18', role: 'Corporate admin', name: 'Organize employees in departments', text: 'As a corporate admin, I want to put my employees into departments, so that the leaderboards and our impact can be compared by department.' },
@@ -1062,12 +1066,21 @@ function buildScenario(scenarioId) {
     createdAt: timestamp(TODAY_DAY - l.createdDaysAgo, rng), expiresAt: isoDay(TODAY_DAY + l.expiresInDays) + 'T23:59:59Z',
     maxUses: l.maxUses, uses: l.uses, status: l.status,
   })));
+  /* The calendars the admin can sync to: the existing company calendar or a
+     new one with only the challenges, at each provider (US-10). */
+  const slug = prefix.toLowerCase();
   const calendar = {
-    provider: 'Google Calendar',
-    name: seed.company.name + ' challenges',
-    shareUrl: 'https://calendar.google.com/calendar/embed?src=' + prefix.toLowerCase() + '.challenges%40group.calendar.google.com',
+    provider: 'google',
+    target: 'new',
     autoSync: true,
     lastSyncedAt: TODAY + 'T08:15:00Z',
+    options: list([
+      { target: 'new', name: seed.company.name + ' challenges', id: slug + '-challenges' },
+      { target: 'existing', name: seed.company.name + ' company calendar', id: slug + '-company' },
+    ].flatMap(c => [
+      { provider: 'google', target: c.target, name: c.name, shareUrl: `https://calendar.google.com/calendar/embed?src=${c.id}%40group.calendar.google.com` },
+      { provider: 'outlook', target: c.target, name: c.name, shareUrl: `https://outlook.office365.com/calendar/published/${c.id}/calendar.html` },
+    ])),
   };
 
   return {
@@ -1382,6 +1395,12 @@ function VisibilityChooser({ value, name = 'resultsVisibility' }) {
   <p class="small muted" style="margin-top:var(--space-3)">Showing your results is voluntary. Not showing them has no consequences, and your results are never used to evaluate your work.</p>`;
 }
 
+/* Google or Outlook, for the employee's sync (US-11) and the admin's (US-10). */
+const CALENDAR_PROVIDERS = { google: 'Google Calendar', outlook: 'Outlook calendar' };
+function CalendarProviderChoice({ value }) {
+  return `<div class="inline-choices" role="radiogroup" aria-label="Calendar">${Object.entries(CALENDAR_PROVIDERS).map(([k, label]) => `<label><input type="radio" name="provider" value="${k}"${k === value ? ' checked' : ''} required>${label}</label>`).join('')}</div>`;
+}
+
 /* A month grid of challenges, with an agenda list below it (US-03). */
 function CalendarMonth({ month, challenges, link }) {
   const [y, m] = month.split('-').map(Number);
@@ -1493,10 +1512,13 @@ function GroupsPreview({ names, groupSize, shown = 3 }) {
    ========================================================================== */
 const MODALS = {
   /* US-11 */
-  'add-calendar': ({ data }) => ({
-    title: 'Add the company calendar',
-    body: `<p>Add <strong>${esc(data.calendar.name)}</strong> to your own Google Calendar. New challenges then appear next to your other events automatically.</p>`,
-    actions: Button({ label: 'Cancel', action: 'close-modal' }) + Button({ label: 'Add to Google Calendar', variant: 'primary', icon: 'calendar', action: 'toast', attrs: `data-message="${esc(`“${data.calendar.name}” was added to your Google Calendar.`)}" data-close="1"` }),
+  'sync-calendar': ({ data }) => ({
+    title: 'Sync calendar',
+    body: `<form class="form" data-submit="sync-calendar" id="sync-calendar-form">
+      <p>Connect the challenges of <strong>${esc(data.company.name)}</strong> to your own calendar. New challenges then appear next to your other events automatically.</p>
+      ${CalendarProviderChoice({ value: 'google' })}
+    </form>`,
+    actions: Button({ label: 'Cancel', action: 'close-modal' }) + Button({ label: 'Sync calendar', variant: 'primary', icon: 'calendar', type: 'submit', attrs: 'form="sync-calendar-form"' }),
   }),
 
   /* US-13 and US-16 */
@@ -1564,7 +1586,7 @@ const MODALS = {
     const c = findChallenge(data, args.id);
     return {
       title: `Cancel “${c.title}”?`,
-      body: `<p>The challenge is removed from the employees' list and the company calendar. <strong>Nothing is donated</strong>, also not for completions made so far. Employees keep their completions in their history.</p>`,
+      body: `<p>The challenge is removed from the employees' list and the challenge calendar. <strong>Nothing is donated</strong>, also not for completions made so far. Employees keep their completions in their history.</p>`,
       actions: Button({ label: 'Keep it', action: 'close-modal' }) + Button({ label: 'Cancel challenge', variant: 'danger-solid', action: 'toast', attrs: `data-message="${esc(`“${c.title}” was cancelled.`)}" data-close="1" data-navigate="/admin/challenges"` }),
     };
   },
@@ -1701,17 +1723,16 @@ function ChallengesScreen({ data, role, params }) {
         ${Button({ label: 'Next', icon: 'arrowRight', href: href('/challenges', { view: 'calendar', month: shift(1) }), small: true })}
         ${month !== TODAY.slice(0, 7) ? Button({ label: 'Today', href: href('/challenges', { view: 'calendar' }), small: true, variant: 'ghost' }) : ''}
       </div>
-      ${CalendarMonth({ month, challenges: visible.map(c => ({ ...c, color: challengeColor(data, c.id), organizationName: findOrganization(data, c.organizationId).name, progressLabel: progressLabel(c) })), link: c => href('/challenges/' + c.id) })}`;
+      ${CalendarMonth({ month, challenges: visible.map(c => ({ ...c, color: challengeColor(data, c.id), organizationName: findOrganization(data, c.organizationId).name, progressLabel: progressLabel(c) })), link: c => href('/challenges/' + c.id) })}
+      <div class="calendar-sync">${Button({ label: 'Sync calendar', icon: 'calendar', variant: 'primary', action: 'open-modal', attrs: 'data-modal="sync-calendar"' })}<span class="small muted">See the challenges in your own Google or Outlook calendar.</span></div>`;
   }
   return PageHeader({
       title: 'Challenges',
       subtitle: `Choose a challenge of ${esc(data.company.name)} and help a good cause.`,
-      actions: Button({ label: 'Add to my Google Calendar', icon: 'calendar', action: 'open-modal', attrs: 'data-modal="add-calendar"' }),
+      actions: view === 'list'
+        ? Button({ label: 'Calendar', icon: 'calendar', href: href('/challenges', { view: 'calendar' }) })
+        : Button({ label: 'List', icon: 'arrowLeft', href: href('/challenges') }),
     })
-    + Tabs({ items: [
-      { label: 'List', href: href('/challenges'), active: view === 'list' },
-      { label: 'Calendar', href: href('/challenges', { view: 'calendar' }), active: view === 'calendar' },
-    ] })
     + body;
 }
 
@@ -1975,7 +1996,7 @@ function AdminChallengesScreen({ data, params }) {
   };
   return PageHeader({
       title: 'Challenges',
-      subtitle: `${plural(data.challenges.items.length, 'challenge', 'challenges')} of ${esc(sentence(data.company.name))} New challenges sync to the <a href="${href('/admin/calendar')}">company calendar</a>.`,
+      subtitle: `${plural(data.challenges.items.length, 'challenge', 'challenges')} of ${esc(sentence(data.company.name))} ${data.calendar.autoSync ? 'New challenges sync' : 'Automatic sync is off: new challenges do not sync'} to the <a href="${href('/admin/calendar')}">challenge calendar</a>.`,
       actions: Button({ label: 'New challenge', icon: 'plus', variant: 'primary', href: href('/admin/challenges/new') }),
     })
     + Tabs({ variant: 'pills', items: filters.map(f => ({ label: f === 'all' ? 'All' : STATUS_LABELS[f], href: href('/admin/challenges', f === 'all' ? {} : { status: f }), active: f === status })) })
@@ -2012,7 +2033,9 @@ function ChallengeFormScreen({ data, params }) {
   const employees = data.members.items;
   return PageHeader({
       title: editing ? `Edit “${editing.title}”` : 'New challenge',
-      subtitle: editing ? 'Changes are visible to employees at once and sync to the company calendar.' : 'The challenge appears for your employees and in the company calendar as soon as you create it.',
+      subtitle: editing
+        ? `Changes are visible to employees at once${data.calendar.autoSync ? ' and sync to the challenge calendar' : ''}.`
+        : `The challenge appears for your employees${data.calendar.autoSync ? ' and in the challenge calendar' : ''} as soon as you create it.`,
       back: editing ? { label: editing.title, href: href('/admin/challenges/' + editing.id) } : { label: 'All challenges', href: href('/admin/challenges') },
     })
     + `<form class="form" data-submit="${editing ? 'challenge-edit' : 'challenge-create'}"${editing ? ` data-id="${editing.id}"` : ''}>
@@ -2297,18 +2320,29 @@ function InvitesScreen({ data }) {
     </div></div>`;
 }
 
-/* ----- US-10: Company calendar (admin) ------------------------------------- */
+/* ----- US-10: Challenge calendar (admin) ------------------------------------ */
 function CalendarSyncScreen({ data }) {
   const cal = data.calendar;
+  const { provider, target } = cal;
+  const option = t => cal.options.items.find(o => o.provider === provider && o.target === t);
+  const connected = option(target);
   const synced = data.challenges.items.filter(c => c.status !== 'cancelled');
-  return PageHeader({ title: 'Company calendar', subtitle: 'Your challenges appear in a shared Google Calendar, so that employees who do not use Mi also know about them.' })
+  const choice = (value, title, text) => `<label class="choice"><input type="radio" name="target" value="${value}"${value === target ? ' checked' : ''} required><span><span class="choice__title">${title}</span><br><span class="choice__text">${text}</span></span></label>`;
+  return PageHeader({ title: 'Challenge calendar', subtitle: 'Your challenges appear in a shared Google or Outlook calendar, so that employees who do not use Mi also know about them.' })
     + `<div class="layout-2"><div class="stack">
-      ${Card({ title: 'Google Calendar', body: `${Notice({ tone: 'success', icon: 'check', text: `<p>Connected to <strong>${esc(cal.name)}</strong>. Last synced ${formatDate(cal.lastSyncedAt)} at ${cal.lastSyncedAt.slice(11, 16)} UTC.</p>` })}
-        <div style="margin-top:var(--space-4)"><label class="switch"><input type="checkbox" checked data-change="toast" data-message-on="New and changed challenges sync automatically again." data-message-off="Automatic sync is off. New challenges are not added to the calendar."> Add new challenges automatically, as soon as they are created</label></div>
+      ${Card({ title: CALENDAR_PROVIDERS[provider], body: `${Notice({ tone: 'success', icon: 'check', text: `<p>Connected to <strong>${esc(connected.name)}</strong>. Last synced ${formatDate(cal.lastSyncedAt)} at ${cal.lastSyncedAt.slice(11, 16)} UTC.</p>` })}
+        <div style="margin-top:var(--space-4)"><label class="switch"><input type="checkbox"${cal.autoSync ? ' checked' : ''} data-change="calendar-auto-sync" data-message-on="New and changed challenges sync automatically again." data-message-off="Automatic sync is off. New challenges are not added to the calendar."> Add new challenges automatically, as soon as they are created</label></div>
         <h3 style="margin-top:var(--space-5)">Share the calendar</h3>
-        <p class="small muted">Anyone with this link can see the challenges in the calendar: titles and dates only, never results.</p>
-        <div class="copy-field"><input type="text" readonly value="${esc(cal.shareUrl)}" aria-label="Calendar link">${Button({ label: 'Copy', icon: 'copy', action: 'copy', attrs: `data-copy="${esc(cal.shareUrl)}"` })}</div>`,
-        footer: Button({ label: 'Disconnect', variant: 'danger', action: 'toast', attrs: 'data-message="Mockup: disconnecting is not shown. The calendar stays connected."' }) })}
+        <p class="small muted">${target === 'new' ? 'Anyone with this link can see the challenges in the calendar: titles and dates only, never results.' : 'Anyone with this link can see the whole company calendar, also the events that do not come from Mi. Challenges show titles and dates only, never results.'}</p>
+        <div class="copy-field"><input type="text" readonly value="${esc(connected.shareUrl)}" aria-label="Calendar link">${Button({ label: 'Copy', icon: 'copy', action: 'copy', attrs: `data-copy="${esc(connected.shareUrl)}"` })}</div>` })}
+      ${Card({ title: 'Where the challenges sync', body: `<form class="form" data-submit="calendar-target">
+        ${CalendarProviderChoice({ value: provider })}
+        <div class="choice-list" role="radiogroup" aria-label="Which calendar">
+          ${choice('existing', 'Our existing company calendar', `The challenges are added to “${esc(option('existing').name)}”, next to your other events.`)}
+          ${choice('new', 'A new calendar', `Mi creates “${esc(option('new').name)}” with only these challenges.`)}
+        </div>
+        <div>${Button({ label: 'Save', variant: 'primary', type: 'submit' })}</div>
+      </form>` })}
     </div><div>
       ${Card({ title: 'In the calendar', body: `<ul class="agenda" style="margin:0">${synced.map(c => `<li><a href="${href('/admin/challenges/' + c.id)}"><span class="agenda__swatch" style="background:${challengeColor(data, c.id)}"></span><span><strong>${esc(c.title)}</strong><br><span class="muted">${formatDateRange(c.startsAt, c.endsAt)}</span></span></a></li>`).join('')}</ul>` })}
     </div></div>`;
@@ -2507,13 +2541,26 @@ const SUBMITS = {
   'feedback': form => { showToast(form.dataset.message); form.reset(); },
   'challenge-create': form => {
     if (!validDates(form)) return;
-    showToast(`“${form.elements.title.value}” was created and added to the company calendar.`);
+    showToast(`“${form.elements.title.value}” was created${DATA[STATE.company].calendar.autoSync ? ' and added to the challenge calendar' : ''}.`);
     navigate('/admin/challenges');
   },
   'challenge-edit': form => {
     if (!validDates(form)) return;
     showToast(`“${form.elements.title.value}” was saved.`);
     navigate('/admin/challenges/' + form.dataset.id);
+  },
+  'sync-calendar': form => {
+    const provider = form.elements.provider.value;
+    closeModal();
+    showToast(`The challenges are now connected to your ${CALENDAR_PROVIDERS[provider]}.`);
+  },
+  'calendar-target': form => {
+    const provider = form.elements.provider.value, target = form.elements.target.value;
+    const calendar = DATA[STATE.company].calendar;
+    const chosen = calendar.options.items.find(o => o.provider === provider && o.target === target);
+    Object.assign(calendar, { provider, target });
+    render();
+    showToast(`Challenges now sync to “${chosen.name}” (${CALENDAR_PROVIDERS[provider]}).`);
   },
   'department-create': form => { showToast(`The department “${form.elements.name.value}” was created.`); form.reset(); },
   'invite-create': form => openModal('invite-created', { expires: form.elements.expires.value, uses: form.elements.uses.value }),
@@ -2558,6 +2605,10 @@ const CHANGES = {
   'navigate': el => { location.hash = el.value.slice(1); },
   'move-member': el => showToast(`${el.dataset.name} moved to ${el.selectedOptions[0].textContent === 'No department' ? 'no department' : el.selectedOptions[0].textContent}.`),
   'toast': el => showToast(el.checked ? el.dataset.messageOn : el.dataset.messageOff),
+  'calendar-auto-sync': el => {
+    DATA[STATE.company].calendar.autoSync = el.checked;
+    CHANGES.toast(el);
+  },
   'question-type': el => {
     const options = el.closest('[data-question]').querySelector('[name="questionOptions"]');
     options.hidden = el.value !== 'singleChoice';
@@ -2649,6 +2700,18 @@ function StoryRefs({ ids }) {
     return `<span class="story-ref" tabindex="0" aria-describedby="story-${id}">${id}<span class="story-ref__popup" role="tooltip" id="story-${id}"><strong>${s.id} ${esc(s.name)}.</strong><span class="muted">${esc(s.role)}</span><br>${esc(s.text)}</span></span>`;
   }).join('')}</span>`;
 }
+
+/* Moves a story popup to the left when it would leave the window. */
+function keepStoryPopupInside(event) {
+  const ref = event.target.closest && event.target.closest('.story-ref');
+  if (!ref || getComputedStyle(ref).position === 'static') return;
+  const popup = ref.querySelector('.story-ref__popup');
+  popup.style.left = '';
+  const over = popup.getBoundingClientRect().right - (document.documentElement.clientWidth - 12);
+  if (over > 0) popup.style.left = -over + 'px';
+}
+document.addEventListener('mouseover', keepStoryPopupInside);
+document.addEventListener('focusin', keepStoryPopupInside);
 
 function switchScenario(role, company) {
   if (role === 'employee-department' && !DATA[company].company.hasDepartments) role = 'employee';
