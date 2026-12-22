@@ -80,8 +80,8 @@
     #/admin/invites         InvitesScreen           US-06
         Create -> modal with the new link. "Revoke" -> confirm modal -> toast.
     #/admin/calendar        CalendarSyncScreen      US-10
-        ?provider=google|outlook, ?target=new|existing: the connected calendar.
-        "Save" -> the same screen with the chosen calendar -> toast.
+        "Save" -> the same screen with the chosen calendar -> toast. The choice
+        and the automatic sync are kept until the page is reloaded.
         Copy the share link, automatic sync on/off -> toast.
   App header
     Employee: Challenges, Impact, Leaderboards, Feedback; menu: Settings, Sign out.
@@ -408,7 +408,7 @@ legend { font-weight: 600; font-size: var(--font-size-sm); padding: 0 var(--spac
 @media (max-width: 820px) {
   .layout-2 { grid-template-columns: minmax(0, 1fr); }
   .calendar-nav { flex-wrap: wrap; }
-  .calendar-nav h2 { min-width: 0; }
+  .calendar-nav h2 { order: -1; flex: 1 0 100%; text-align: left; }
   .story-ref { position: static; }
   .story-ref__popup { left: var(--space-3); right: var(--space-3); width: auto; }
   .form-grid { grid-template-columns: 1fr; }
@@ -1586,7 +1586,7 @@ const MODALS = {
     const c = findChallenge(data, args.id);
     return {
       title: `Cancel “${c.title}”?`,
-      body: `<p>The challenge is removed from the employees' list and the company calendar. <strong>Nothing is donated</strong>, also not for completions made so far. Employees keep their completions in their history.</p>`,
+      body: `<p>The challenge is removed from the employees' list and the challenge calendar. <strong>Nothing is donated</strong>, also not for completions made so far. Employees keep their completions in their history.</p>`,
       actions: Button({ label: 'Keep it', action: 'close-modal' }) + Button({ label: 'Cancel challenge', variant: 'danger-solid', action: 'toast', attrs: `data-message="${esc(`“${c.title}” was cancelled.`)}" data-close="1" data-navigate="/admin/challenges"` }),
     };
   },
@@ -1996,7 +1996,7 @@ function AdminChallengesScreen({ data, params }) {
   };
   return PageHeader({
       title: 'Challenges',
-      subtitle: `${plural(data.challenges.items.length, 'challenge', 'challenges')} of ${esc(sentence(data.company.name))} New challenges sync to the <a href="${href('/admin/calendar')}">company calendar</a>.`,
+      subtitle: `${plural(data.challenges.items.length, 'challenge', 'challenges')} of ${esc(sentence(data.company.name))} ${data.calendar.autoSync ? 'New challenges sync' : 'Automatic sync is off: new challenges do not sync'} to the <a href="${href('/admin/calendar')}">challenge calendar</a>.`,
       actions: Button({ label: 'New challenge', icon: 'plus', variant: 'primary', href: href('/admin/challenges/new') }),
     })
     + Tabs({ variant: 'pills', items: filters.map(f => ({ label: f === 'all' ? 'All' : STATUS_LABELS[f], href: href('/admin/challenges', f === 'all' ? {} : { status: f }), active: f === status })) })
@@ -2033,7 +2033,9 @@ function ChallengeFormScreen({ data, params }) {
   const employees = data.members.items;
   return PageHeader({
       title: editing ? `Edit “${editing.title}”` : 'New challenge',
-      subtitle: editing ? 'Changes are visible to employees at once and sync to the company calendar.' : 'The challenge appears for your employees and in the company calendar as soon as you create it.',
+      subtitle: editing
+        ? `Changes are visible to employees at once${data.calendar.autoSync ? ' and sync to the challenge calendar' : ''}.`
+        : `The challenge appears for your employees${data.calendar.autoSync ? ' and in the challenge calendar' : ''} as soon as you create it.`,
       back: editing ? { label: editing.title, href: href('/admin/challenges/' + editing.id) } : { label: 'All challenges', href: href('/admin/challenges') },
     })
     + `<form class="form" data-submit="${editing ? 'challenge-edit' : 'challenge-create'}"${editing ? ` data-id="${editing.id}"` : ''}>
@@ -2318,23 +2320,21 @@ function InvitesScreen({ data }) {
     </div></div>`;
 }
 
-/* ----- US-10: Company calendar (admin) ------------------------------------- */
-function CalendarSyncScreen({ data, params }) {
+/* ----- US-10: Challenge calendar (admin) ------------------------------------ */
+function CalendarSyncScreen({ data }) {
   const cal = data.calendar;
-  const provider = CALENDAR_PROVIDERS[params.provider] ? params.provider : cal.provider;
-  const target = ['new', 'existing'].includes(params.target) ? params.target : cal.target;
+  const { provider, target } = cal;
   const option = t => cal.options.items.find(o => o.provider === provider && o.target === t);
   const connected = option(target);
   const synced = data.challenges.items.filter(c => c.status !== 'cancelled');
   const choice = (value, title, text) => `<label class="choice"><input type="radio" name="target" value="${value}"${value === target ? ' checked' : ''} required><span><span class="choice__title">${title}</span><br><span class="choice__text">${text}</span></span></label>`;
-  return PageHeader({ title: 'Company calendar', subtitle: 'Your challenges appear in a shared Google or Outlook calendar, so that employees who do not use Mi also know about them.' })
+  return PageHeader({ title: 'Challenge calendar', subtitle: 'Your challenges appear in a shared Google or Outlook calendar, so that employees who do not use Mi also know about them.' })
     + `<div class="layout-2"><div class="stack">
       ${Card({ title: CALENDAR_PROVIDERS[provider], body: `${Notice({ tone: 'success', icon: 'check', text: `<p>Connected to <strong>${esc(connected.name)}</strong>. Last synced ${formatDate(cal.lastSyncedAt)} at ${cal.lastSyncedAt.slice(11, 16)} UTC.</p>` })}
-        <div style="margin-top:var(--space-4)"><label class="switch"><input type="checkbox" checked data-change="toast" data-message-on="New and changed challenges sync automatically again." data-message-off="Automatic sync is off. New challenges are not added to the calendar."> Add new challenges automatically, as soon as they are created</label></div>
+        <div style="margin-top:var(--space-4)"><label class="switch"><input type="checkbox"${cal.autoSync ? ' checked' : ''} data-change="calendar-auto-sync" data-message-on="New and changed challenges sync automatically again." data-message-off="Automatic sync is off. New challenges are not added to the calendar."> Add new challenges automatically, as soon as they are created</label></div>
         <h3 style="margin-top:var(--space-5)">Share the calendar</h3>
         <p class="small muted">${target === 'new' ? 'Anyone with this link can see the challenges in the calendar: titles and dates only, never results.' : 'Anyone with this link can see the whole company calendar, also the events that do not come from Mi. Challenges show titles and dates only, never results.'}</p>
-        <div class="copy-field"><input type="text" readonly value="${esc(connected.shareUrl)}" aria-label="Calendar link">${Button({ label: 'Copy', icon: 'copy', action: 'copy', attrs: `data-copy="${esc(connected.shareUrl)}"` })}</div>`,
-        footer: Button({ label: 'Disconnect', variant: 'danger', action: 'toast', attrs: 'data-message="Mockup: disconnecting is not shown. The calendar stays connected."' }) })}
+        <div class="copy-field"><input type="text" readonly value="${esc(connected.shareUrl)}" aria-label="Calendar link">${Button({ label: 'Copy', icon: 'copy', action: 'copy', attrs: `data-copy="${esc(connected.shareUrl)}"` })}</div>` })}
       ${Card({ title: 'Where the challenges sync', body: `<form class="form" data-submit="calendar-target">
         ${CalendarProviderChoice({ value: provider })}
         <div class="choice-list" role="radiogroup" aria-label="Which calendar">
@@ -2541,7 +2541,7 @@ const SUBMITS = {
   'feedback': form => { showToast(form.dataset.message); form.reset(); },
   'challenge-create': form => {
     if (!validDates(form)) return;
-    showToast(`“${form.elements.title.value}” was created and added to the company calendar.`);
+    showToast(`“${form.elements.title.value}” was created${DATA[STATE.company].calendar.autoSync ? ' and added to the challenge calendar' : ''}.`);
     navigate('/admin/challenges');
   },
   'challenge-edit': form => {
@@ -2556,8 +2556,10 @@ const SUBMITS = {
   },
   'calendar-target': form => {
     const provider = form.elements.provider.value, target = form.elements.target.value;
-    const chosen = DATA[STATE.company].calendar.options.items.find(o => o.provider === provider && o.target === target);
-    navigate('/admin/calendar', { provider, target });
+    const calendar = DATA[STATE.company].calendar;
+    const chosen = calendar.options.items.find(o => o.provider === provider && o.target === target);
+    Object.assign(calendar, { provider, target });
+    render();
     showToast(`Challenges now sync to “${chosen.name}” (${CALENDAR_PROVIDERS[provider]}).`);
   },
   'department-create': form => { showToast(`The department “${form.elements.name.value}” was created.`); form.reset(); },
@@ -2603,6 +2605,10 @@ const CHANGES = {
   'navigate': el => { location.hash = el.value.slice(1); },
   'move-member': el => showToast(`${el.dataset.name} moved to ${el.selectedOptions[0].textContent === 'No department' ? 'no department' : el.selectedOptions[0].textContent}.`),
   'toast': el => showToast(el.checked ? el.dataset.messageOn : el.dataset.messageOff),
+  'calendar-auto-sync': el => {
+    DATA[STATE.company].calendar.autoSync = el.checked;
+    CHANGES.toast(el);
+  },
   'question-type': el => {
     const options = el.closest('[data-question]').querySelector('[name="questionOptions"]');
     options.hidden = el.value !== 'singleChoice';
@@ -2694,6 +2700,18 @@ function StoryRefs({ ids }) {
     return `<span class="story-ref" tabindex="0" aria-describedby="story-${id}">${id}<span class="story-ref__popup" role="tooltip" id="story-${id}"><strong>${s.id} ${esc(s.name)}.</strong><span class="muted">${esc(s.role)}</span><br>${esc(s.text)}</span></span>`;
   }).join('')}</span>`;
 }
+
+/* Moves a story popup to the left when it would leave the window. */
+function keepStoryPopupInside(event) {
+  const ref = event.target.closest && event.target.closest('.story-ref');
+  if (!ref || getComputedStyle(ref).position === 'static') return;
+  const popup = ref.querySelector('.story-ref__popup');
+  popup.style.left = '';
+  const over = popup.getBoundingClientRect().right - (document.documentElement.clientWidth - 12);
+  if (over > 0) popup.style.left = -over + 'px';
+}
+document.addEventListener('mouseover', keepStoryPopupInside);
+document.addEventListener('focusin', keepStoryPopupInside);
 
 function switchScenario(role, company) {
   if (role === 'employee-department' && !DATA[company].company.hasDepartments) role = 'employee';
